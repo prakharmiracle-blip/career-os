@@ -69,6 +69,8 @@ export interface User {
   skills: string[];
   onboarded: boolean;
   is_admin?: boolean;
+  phone?: string | null;
+  contact_ok?: boolean;
 }
 
 export interface Company {

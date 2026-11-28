@@ -63,6 +63,9 @@ class User(Base):
     onboarded: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    phone: Mapped[str | None] = mapped_column(String(20), index=True)
+    contact_ok: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
     @property
     def is_admin(self) -> bool:
         from app.config import is_admin_email

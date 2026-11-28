@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime
 from typing import Literal
@@ -8,11 +9,42 @@ from app.models import ApplicationStatus, Plan, RoleType
 
 
 # ---------- Auth ----------
+def normalize_phone(v: str | None) -> str | None:
+    """Indian 10-digit mobiles become +91XXXXXXXXXX; other numbers need a + and country code."""
+    if v is None:
+        return None
+    raw = v.strip()
+    if not raw:
+        return None
+    digits = re.sub(r"\D", "", raw)
+    if not raw.startswith("+") and len(digits) == 12 and digits.startswith("91"):
+        digits, raw = digits[2:], digits[2:]
+    if not raw.startswith("+"):
+        digits = digits[1:] if len(digits) == 11 and digits.startswith("0") else digits
+        if len(digits) == 10 and digits[0] in "6789":
+            return "+91" + digits
+        raise ValueError("Enter a valid 10-digit mobile number")
+    if raw.startswith("+91"):
+        if len(digits) == 12 and digits[2] in "6789":
+            return "+" + digits
+        raise ValueError("Enter a valid 10-digit mobile number")
+    if 8 <= len(digits) <= 15:
+        return "+" + digits
+    raise ValueError("Enter a valid mobile number with country code")
+
+
 class SignupIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     role_type: RoleType
+    phone: str | None = Field(default=None, max_length=24)
+    contact_ok: bool = False
+
+    @field_validator("phone")
+    @classmethod
+    def phone_ok(cls, v: str | None) -> str | None:
+        return normalize_phone(v)
 
     @field_validator("password")
     @classmethod
@@ -71,6 +103,8 @@ class UserOut(BaseModel):
     skills: list[str]
     onboarded: bool
     is_admin: bool = False
+    phone: str | None = None
+    contact_ok: bool = False
 
 
 class ProfileUpdate(BaseModel):
@@ -81,6 +115,13 @@ class ProfileUpdate(BaseModel):
     location: str | None = Field(default=None, max_length=120)
     skills: list[str] | None = Field(default=None, max_length=50)
     onboarded: bool | None = None
+    phone: str | None = Field(default=None, max_length=24)
+    contact_ok: bool | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def phone_ok(cls, v: str | None) -> str | None:
+        return normalize_phone(v)
 
 
 # ---------- Jobs ----------

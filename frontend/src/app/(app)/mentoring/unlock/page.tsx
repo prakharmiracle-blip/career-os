@@ -7,6 +7,7 @@ import { Suspense, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { inr, useM, useMOverview, usePlans } from "@/lib/mentorship";
+import { useMe } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 function Unlock() {
@@ -14,7 +15,8 @@ function Unlock() {
   const plans = usePlans();
   const ov = useMOverview();
   const [chosen, setChosen] = useState<string | null>(null);
-  const [phone, setPhone] = useState("");
+  const me = useMe();
+  const [phone, setPhone] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const req = useM<{ plan_key: string; move_id: string | null; phone: string; note: string }>("POST", "/api/mentorship/access-requests");
   const back = moveId ? `/mentoring/${moveId}` : "/mentoring";
@@ -46,7 +48,7 @@ function Unlock() {
           <div>
             <p className="font-semibold text-ink">Request received for {pending?.plan_name ?? plans.data?.find((p) => p.key === chosen)?.name}</p>
             <p className="mt-1 text-sm text-ink-soft">
-              Our team will contact you by email{phone || req.variables?.phone ? " or phone" : ""} to complete the payment, usually within one working day. Your plan unlocks as soon as it&apos;s confirmed, and you&apos;ll get a notification.
+              Our team will contact you by email{req.variables?.phone || me.data?.phone ? " or phone" : ""} to complete the payment, usually within one working day. Your plan unlocks as soon as it&apos;s confirmed, and you&apos;ll get a notification.
             </p>
             <Link href={back} className="mt-3 inline-block text-sm font-semibold text-azure-ink hover:underline">
               Back to your move
@@ -91,7 +93,7 @@ function Unlock() {
               className="card space-y-3 p-5 sm:p-6"
               onSubmit={(e) => {
                 e.preventDefault();
-                req.mutate({ plan_key: chosen, move_id: moveId, phone, note });
+                req.mutate({ plan_key: chosen, move_id: moveId, phone: phone ?? me.data?.phone ?? "", note });
               }}
             >
               <h2 className="text-base font-bold text-ink">How should we reach you?</h2>
@@ -101,7 +103,7 @@ function Unlock() {
                   <label htmlFor="ph" className="mb-1 block text-xs font-medium text-ink-soft">
                     Phone (optional)
                   </label>
-                  <input id="ph" type="tel" maxLength={20} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" className="input h-10" />
+                  <input id="ph" type="tel" maxLength={20} value={phone ?? me.data?.phone ?? ""} onChange={(e) => setPhone(e.target.value)} placeholder="+91 98765 43210" className="input h-10" />
                 </div>
                 <div>
                   <label htmlFor="nt" className="mb-1 block text-xs font-medium text-ink-soft">

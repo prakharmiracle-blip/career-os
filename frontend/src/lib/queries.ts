@@ -142,7 +142,7 @@ export function useUpdateApplication() {
 export function useUpdateProfile() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: Partial<Pick<User, "name" | "headline" | "target_role" | "location" | "skills" | "onboarded" | "role_type">>) =>
+    mutationFn: (body: Partial<Pick<User, "name" | "headline" | "target_role" | "location" | "skills" | "onboarded" | "role_type" | "phone" | "contact_ok">>) =>
       api<User>("/api/me", { method: "PATCH", json: body }),
     onSuccess: (user) => {
       qc.setQueryData(keys.me, user);

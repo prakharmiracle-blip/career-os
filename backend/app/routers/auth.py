@@ -54,7 +54,7 @@ def signup(request: Request, body: SignupIn, response: Response, db: Session = D
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists. Try logging in.")
     user = User(
         name=body.name, email=email, password_hash=hash_password(body.password),
-        role_type=body.role_type, skills=[],
+        role_type=body.role_type, skills=[], phone=body.phone, contact_ok=body.contact_ok,
     )
     db.add(user)
     db.flush()

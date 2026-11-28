@@ -315,10 +315,172 @@ function GrantTab() {
   );
 }
 
+interface Lead {
+  id: string;
+  name: string;
+  email: string;
+  phone: string;
+  contact_ok: boolean;
+  role_type: string;
+  signed_up: string;
+  sign_in: string;
+  target_role: string;
+  location: string;
+  is_mentor: boolean;
+  track: string;
+  stage: string;
+  target_move: string;
+  readiness: number | null;
+  request: string;
+  unlocked_plan: string;
+}
+const SEGMENTS = [
+  ["all", "Everyone"],
+  ["contact_ok", "OK to contact"],
+  ["with_phone", "Has mobile"],
+  ["no_mentoring", "Not started mentoring"],
+  ["started", "Started mentoring"],
+  ["diagnosed", "Diagnostic done"],
+  ["requested", "Requested a plan"],
+  ["unlocked", "Unlocked"],
+] as const;
+
+function LeadsTab() {
+  const [draft, setDraft] = useState("");
+  const [f, setF] = useState({ q: "", segment: "all", role: "", days: "0" });
+  const qs = new URLSearchParams(f).toString();
+  const q = useQuery({ queryKey: ["admin", "leads", qs], queryFn: () => api<{ total: number; rows: Lead[] }>(`/api/admin/mentorship/leads?${qs}`) });
+  const [downloading, setDownloading] = useState(false);
+  const [dlError, setDlError] = useState<string | null>(null);
+  const download = async () => {
+    setDownloading(true);
+    setDlError(null);
+    try {
+      const res = await fetch(`/api/admin/mentorship/leads.csv?${qs}`, { credentials: "include" });
+      if (!res.ok) throw new Error("Couldn't export. Refresh and try again.");
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: `careeros-leads-${new Date().toISOString().slice(0, 10)}.csv` });
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setDlError((e as Error).message);
+    } finally {
+      setDownloading(false);
+    }
+  };
+  const sel = "h-9 rounded-full border border-line bg-white px-3 text-sm";
+  return (
+    <section className="card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-bold text-ink">Students & leads {q.data && <span className="font-normal text-ink-muted">· {q.data.total}</span>}</h2>
+        <Button size="sm" variant="outline" loading={downloading} onClick={download}>
+          Export CSV
+        </Button>
+      </div>
+      <p className="mt-1 text-xs text-ink-muted">Only call or WhatsApp people marked “OK to contact”. Others gave their number only so mentors can reach them about their own sessions.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <form
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setF({ ...f, q: draft });
+          }}
+        >
+          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Name, email or mobile" aria-label="Search" className="input h-9 w-56 text-sm" />
+        </form>
+        <select aria-label="Segment" value={f.segment} onChange={(e) => setF({ ...f, segment: e.target.value })} className={sel}>
+          {SEGMENTS.map(([k, l]) => (
+            <option key={k} value={k}>
+              {l}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Career stage" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} className={sel}>
+          <option value="">All stages</option>
+          <option value="student">Students</option>
+          <option value="fresher">Freshers</option>
+          <option value="experienced">Experienced</option>
+        </select>
+        <select aria-label="Joined" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} className={sel}>
+          <option value="0">Any time</option>
+          <option value="1">Last 24 hours</option>
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+        </select>
+      </div>
+      {err(dlError ? new Error(dlError) : null)}
+      {q.isLoading ? (
+        <div className="mt-4 h-40 animate-pulse rounded-xl bg-canvas" />
+      ) : !q.data?.rows.length ? (
+        <p className="mt-4 text-sm text-ink-soft">No one matches these filters.</p>
+      ) : (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[860px] text-left text-sm">
+            <thead className="text-xs text-ink-muted">
+              <tr>
+                <th className="pb-2 font-medium">Name</th>
+                <th className="pb-2 font-medium">Contact</th>
+                <th className="pb-2 font-medium">Stage</th>
+                <th className="pb-2 font-medium">Mentoring</th>
+                <th className="pb-2 font-medium">Plan</th>
+                <th className="pb-2 font-medium">Joined</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line align-top">
+              {q.data.rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="py-2.5 pr-3">
+                    <p className="font-medium text-ink">
+                      {r.name} {r.is_mentor && <span className="rounded bg-violet-soft px-1.5 text-[10px] font-semibold text-violet-ink">MENTOR</span>}
+                    </p>
+                    <p className="text-xs text-ink-muted">{[r.target_role, r.location].filter(Boolean).join(" · ")}</p>
+                  </td>
+                  <td className="py-2.5 pr-3">
+                    <p className="text-ink">{r.email}</p>
+                    {r.phone ? (
+                      <p className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <a href={`tel:${r.phone}`} className="text-azure-ink hover:underline">
+                          {r.phone}
+                        </a>
+                        {r.contact_ok ? (
+                          <a href={`https://wa.me/${r.phone.replace("+", "")}`} target="_blank" rel="noreferrer" className="text-emerald-700 hover:underline">
+                            WhatsApp
+                          </a>
+                        ) : (
+                          <span className="text-ink-muted">· no marketing consent</span>
+                        )}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-ink-muted">No mobile</p>
+                    )}
+                  </td>
+                  <td className="py-2.5 pr-3 capitalize text-ink-soft">{r.role_type}</td>
+                  <td className="py-2.5 pr-3">
+                    <p className="text-ink">
+                      {r.stage}
+                      {r.readiness != null && <span className="text-ink-muted"> · {r.readiness}/100</span>}
+                    </p>
+                    {r.target_move && <p className="max-w-[260px] truncate text-xs text-ink-muted" title={r.target_move}>{r.track}: {r.target_move}</p>}
+                  </td>
+                  <td className="py-2.5 pr-3 text-xs text-ink-soft">{r.unlocked_plan ? <span className="font-semibold text-emerald-700">Unlocked</span> : r.request || "—"}</td>
+                  <td className="py-2.5 text-xs text-ink-muted">
+                    {date(r.signed_up)} · {r.sign_in}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {q.data.total > q.data.rows.length && <p className="mt-2 text-xs text-ink-muted">Showing the newest {q.data.rows.length}. Export CSV for all {q.data.total}.</p>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function AdminMentorship() {
   const me = useMe();
   const stats = useQuery({ queryKey: ["admin", "stats"], queryFn: () => api<Stats>("/api/admin/mentorship/stats"), enabled: !!me.data?.is_admin });
-  const [tab, setTab] = useState<"requests" | "mentors" | "prices" | "access">("requests");
+  const [tab, setTab] = useState<"requests" | "leads" | "mentors" | "prices" | "access">("requests");
   if (me.isLoading) return <div className="card mx-auto h-96 max-w-5xl animate-pulse" />;
   if (!me.data?.is_admin) return <p className="card mx-auto max-w-lg p-8 text-center text-sm text-ink-soft">This page is for CareerOS admins.</p>;
   const s = stats.data;
@@ -351,6 +513,7 @@ export default function AdminMentorship() {
         {(
           [
             ["requests", "Unlock requests"],
+            ["leads", "Students & leads"],
             ["mentors", "Mentors"],
             ["prices", "Prices & free steps"],
             ["access", "Give access"],
@@ -362,6 +525,7 @@ export default function AdminMentorship() {
         ))}
       </div>
       {tab === "requests" && <RequestsTab />}
+      {tab === "leads" && <LeadsTab />}
       {tab === "mentors" && <MentorsTab />}
       {tab === "prices" && <PricesTab />}
       {tab === "access" && <GrantTab />}

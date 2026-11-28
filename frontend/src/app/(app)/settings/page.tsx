@@ -20,6 +20,15 @@ const schema = z.object({
   headline: z.string().trim().max(120),
   target_role: z.string().trim().max(120),
   location: z.string().trim().max(120),
+  phone: z
+    .string()
+    .trim()
+    .refine((v) => {
+      if (!v) return true;
+      const d = v.replace(/\D/g, "");
+      return v.startsWith("+") ? d.length >= 8 && d.length <= 15 : /^(?:0|91)?[6-9]\d{9}$/.test(d);
+    }, "Enter a valid 10-digit mobile number"),
+  contact_ok: z.boolean(),
   skills: z.array(z.string()).max(50),
 });
 type Form = z.infer<typeof schema>;
@@ -36,7 +45,7 @@ export default function SettingsPage() {
   const { register, handleSubmit, control, formState } = useForm<Form>({
     resolver: zodResolver(schema),
     values: user
-      ? { name: user.name, headline: user.headline ?? "", target_role: user.target_role ?? "", location: user.location ?? "", skills: user.skills }
+      ? { name: user.name, headline: user.headline ?? "", target_role: user.target_role ?? "", location: user.location ?? "", phone: user.phone ?? "", contact_ok: !!user.contact_ok, skills: user.skills }
       : undefined,
   });
   if (!user) return null;
@@ -71,6 +80,15 @@ export default function SettingsPage() {
             <label htmlFor="location" className="label">Preferred location</label>
             <input id="location" className="input" placeholder="Bengaluru, India" {...register("location")} />
           </div>
+          <div>
+            <label htmlFor="phone" className="label">Mobile number</label>
+            <input id="phone" type="tel" inputMode="tel" className="input" placeholder="98765 43210" {...register("phone")} aria-invalid={!!formState.errors.phone} />
+            {formState.errors.phone && <p className="mt-1 text-xs text-status-redInk">{formState.errors.phone.message}</p>}
+          </div>
+          <label className="flex items-start gap-2 self-end pb-2 text-sm text-ink-soft">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-violet" {...register("contact_ok")} />
+            The CareerOS team may call or WhatsApp me about mentoring and career guidance.
+          </label>
         </div>
         <div>
           <label htmlFor="skills" className="label">Skills</label>

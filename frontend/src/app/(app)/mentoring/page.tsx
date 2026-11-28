@@ -7,6 +7,43 @@ import { useRouter } from "next/navigation";
 import { currentStep, FlowSteps } from "@/components/mentorship/flow";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { TIER_NAME, useM, useMOverview, type MoveSummary } from "@/lib/mentorship";
+import { useMe, useUpdateProfile } from "@/lib/queries";
+import { useState } from "react";
+
+/** Mentoring needs a way to reach the user; Google sign-ins and older accounts add their number here once. */
+function PhoneGate() {
+  const update = useUpdateProfile();
+  const [phone, setPhone] = useState("");
+  const [ok, setOk] = useState(false);
+  return (
+    <form
+      className="card space-y-3 p-5 sm:p-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        update.mutate({ phone, contact_ok: ok });
+      }}
+    >
+      <h2 className="text-base font-bold text-ink">Add your mobile number to start</h2>
+      <p className="text-sm text-ink-soft">Your mentor and our team use it to reach you about sessions. It isn&apos;t shown to other users.</p>
+      <div className="flex max-w-sm">
+        <span className="flex items-center rounded-l-xl border border-r-0 border-line bg-canvas px-3 text-sm text-ink-soft">+91</span>
+        <input type="tel" inputMode="tel" aria-label="Mobile number" required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98765 43210" className="input rounded-l-none" />
+      </div>
+      <label className="flex items-start gap-2 text-sm text-ink-soft">
+        <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} className="mt-0.5 h-4 w-4 accent-violet" />
+        The CareerOS team may call or WhatsApp me about mentoring and career guidance.
+      </label>
+      {update.isError && (
+        <p className="text-sm text-status-redInk" role="alert">
+          {update.error.message}
+        </p>
+      )}
+      <Button type="submit" loading={update.isPending} disabled={phone.replace(/\D/g, "").length < 10}>
+        Save and continue
+      </Button>
+    </form>
+  );
+}
 
 const STATUS_TEXT: Record<MoveSummary["status"], string> = {
   draft: "Intake in progress",
@@ -20,6 +57,7 @@ const STATUS_TEXT: Record<MoveSummary["status"], string> = {
 export default function MentoringHub() {
   const router = useRouter();
   const ov = useMOverview();
+  const me = useMe();
   const start = useM<undefined, MoveSummary>("POST", "/api/mentorship/moves");
 
   if (ov.isLoading) return <div className="card mx-auto h-96 max-w-5xl animate-pulse" />;
@@ -50,7 +88,9 @@ export default function MentoringHub() {
         <p className="mt-3 text-xs text-ink-muted">After 90 days, your next career move starts again from intake.</p>
       </section>
 
-      {open ? (
+      {me.data && !me.data.phone ? (
+        <PhoneGate />
+      ) : open ? (
         <section className="card flex flex-wrap items-center gap-4 p-5 sm:p-6">
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold uppercase tracking-wide text-violet-ink">Your current move · {TIER_NAME[open.tier]}</p>

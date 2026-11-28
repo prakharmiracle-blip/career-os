@@ -267,3 +267,27 @@ def test_nudges_are_idempotent(client, fake_ai):  # noqa: F811
         again = ms.run_nudges(db, force=True)
         kinds = set(db.scalars(select(Notification.kind).where(Notification.user_id == move.user_id)))
     assert first >= 1 and again == 0 and "checkin" in kinds
+
+
+def test_signup_phone_profile_and_admin_leads(client, fake_ai):  # noqa: F811
+    email = f"lead{uuid.uuid4().hex[:6]}@example.com"
+    r = client.post("/api/auth/signup", json={"name": "Lead Student", "email": email, "password": "secret123", "role_type": "student", "phone": "12345"})
+    assert r.status_code == 422
+    r = client.post("/api/auth/signup", json={"name": "=Lead Student", "email": email, "password": "secret123", "role_type": "student", "phone": "098765 43210", "contact_ok": True})
+    assert r.status_code in (200, 201) and r.json()["phone"] == "+919876543210" and r.json()["contact_ok"] is True
+    assert client.patch("/api/me", json={"phone": "+91 91234 56789"}).json()["phone"] == "+919123456789"
+    mid, _ = _diagnosed_move(client, fake_ai)
+    client.post("/api/mentorship/access-requests", json={"plan_key": "single_session", "move_id": mid})
+    assert client.get("/api/admin/mentorship/leads").status_code == 403
+
+    _signup(client, "boss@example.com") if not _try_login(client, "boss@example.com") else None
+    body = client.get("/api/admin/mentorship/leads", params={"q": email}).json()
+    row = body["rows"][0]
+    assert body["total"] == 1 and row["phone"] == "+919123456789" and row["stage"] == "Diagnostic done" and row["readiness"] == 100
+    assert row["request"] == "Single session (pending)" and row["track"] == "Accelerate" and row["sign_in"] == "Email"
+    assert client.get("/api/admin/mentorship/leads", params={"q": email, "segment": "unlocked"}).json()["total"] == 0
+    assert client.get("/api/admin/mentorship/leads", params={"q": email, "segment": "contact_ok", "role": "student", "days": 7}).json()["total"] == 1
+    assert client.get("/api/admin/mentorship/leads", params={"segment": "nope"}).status_code == 422
+    csv = client.get("/api/admin/mentorship/leads.csv", params={"q": email})
+    assert csv.headers["content-type"].startswith("text/csv") and "attachment" in csv.headers["content-disposition"]
+    assert "'=Lead Student" in csv.text and "+919123456789" in csv.text  # formula neutralised; phone kept as-is

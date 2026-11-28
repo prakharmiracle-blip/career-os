@@ -90,7 +90,7 @@ def _call(**kwargs):
     except anthropic.APIStatusError as e:
         log.warning("claude %s: %s", e.status_code, str(e)[:300])
         if e.status_code == 401:
-            raise AIError("The AI key was rejected. Check ANTHROPIC_API_KEY in Render.") from e
+            raise AIError("The AI key was rejected. Check ANTHROPIC_API_KEY on the server.") from e
         if e.status_code == 429:
             raise AIError("The AI service is busy. Try again in a minute.") from e
         raise AIError("The AI service returned an error. Try again shortly.") from e

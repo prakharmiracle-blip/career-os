@@ -23,6 +23,14 @@ const schema = z.object({
     .min(8, "Use at least 8 characters")
     .regex(/[A-Za-z]/, "Include at least one letter")
     .regex(/\d/, "Include at least one number"),
+  phone: z
+    .string()
+    .trim()
+    .refine((v) => {
+      const d = v.replace(/\D/g, "");
+      return v.startsWith("+") ? d.length >= 8 && d.length <= 15 : /^(?:0|91)?[6-9]\d{9}$/.test(d);
+    }, "Enter a valid 10-digit mobile number"),
+  contact_ok: z.boolean(),
   role_type: z.enum(["student", "fresher", "experienced"], { message: "Choose where you are in your career" }),
 });
 type Form = z.infer<typeof schema>;
@@ -38,7 +46,7 @@ export default function SignupPage() {
   const qc = useQueryClient();
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { register, handleSubmit, formState, watch, setError: setFieldError } = useForm<Form>({ resolver: zodResolver(schema) });
+  const { register, handleSubmit, formState, watch, setError: setFieldError } = useForm<Form>({ resolver: zodResolver(schema), defaultValues: { contact_ok: false } });
   const { errors, isSubmitting } = formState;
   const role = watch("role_type");
 
@@ -83,6 +91,32 @@ export default function SignupPage() {
             <label htmlFor="email" className="label">Email</label>
             <input id="email" type="email" autoComplete="email" className="input" aria-invalid={!!errors.email} aria-describedby="email-err" {...register("email")} />
             <FieldError id="email-err" msg={errors.email?.message} />
+          </div>
+          <div>
+            <label htmlFor="phone" className="label">Mobile number</label>
+            <div className="flex">
+              <span className="flex items-center rounded-l-xl border border-r-0 border-line bg-canvas px-3 text-sm text-ink-soft">+91</span>
+              <input
+                id="phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel-national"
+                placeholder="98765 43210"
+                className="input rounded-l-none"
+                aria-invalid={!!errors.phone}
+                aria-describedby="phone-err phone-hint"
+                {...register("phone")}
+              />
+            </div>
+            {errors.phone ? (
+              <FieldError id="phone-err" msg={errors.phone.message} />
+            ) : (
+              <p id="phone-hint" className="mt-1.5 text-xs text-ink-muted">Outside India? Start with + and your country code.</p>
+            )}
+            <label className="mt-2 flex items-start gap-2 text-xs text-ink-soft">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-violet" {...register("contact_ok")} />
+              The CareerOS team may call or WhatsApp me about mentoring and career guidance.
+            </label>
           </div>
           <div>
             <label htmlFor="password" className="label">Password</label>
