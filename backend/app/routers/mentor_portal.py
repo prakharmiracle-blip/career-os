@@ -168,11 +168,10 @@ def _brief(db: Session, move: CareerMove) -> dict:
     mentee = db.get(User, move.user_id)
     d = move.diagnostic or {}
     path = d["paths"][move.chosen_path] if d.get("paths") and move.chosen_path is not None and move.chosen_path < len(d["paths"]) else None
-    a = move.answers
-    keep = ("current_role", "years_exp", "move_type", "target_move", "why_now", "success_90d", "obstacles", "hours_per_week", "constraints", "mentor_wish", "language")
     return {
         "move_id": str(move.id), "mentee_name": mentee.name, "tier": move.tier, "status": move.status, "day": ms.move_day(move),
-        "answers": {k: a[k] for k in keep if a.get(k)},
+        "title": ms.move_title(move.answers), "answers": ms.labelled_answers(move.answers), "sections": ms.SECTIONS,
+        "mentor_notes": move.mentor_notes or {},
         "readiness_score": d.get("readiness_score"), "summary": d.get("summary"), "gaps": d.get("gaps", []),
         "strengths": d.get("strengths", []), "chosen_path": path,
     }
@@ -330,6 +329,24 @@ def approve_plan(move_id: uuid.UUID, db: Session = Depends(get_db), user: User =
         ms.notify(db, mentee, "plan_ready", "Your 90-day plan is ready", f"{p.user.name} approved your plan. Day 1 starts today.", f"/mentoring/{move.id}", f"plan-approved-{plan.id}")
     db.commit()
     return plan_out(plan, move)
+
+
+class MentorNotesIn(BaseModel):
+    assessment: str = Field("", max_length=3000)
+    concerns: str = Field("", max_length=3000)
+    challenges: str = Field("", max_length=3000)
+    insights: str = Field("", max_length=3000)
+    direction: str = Field("", max_length=3000)
+
+
+@router.put("/moves/{move_id}/notes")
+def save_mentor_notes(move_id: uuid.UUID, body: MentorNotesIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    """Section F: the mentor's own assessment. Visible to the mentor and admins, never to the mentee."""
+    p = _active(db, user)
+    move = _mentee_move(db, p, move_id)
+    move.mentor_notes = {k: v.strip() for k, v in body.model_dump().items()}
+    db.commit()
+    return move.mentor_notes
 
 
 @router.post("/milestones/{mid}/verify")

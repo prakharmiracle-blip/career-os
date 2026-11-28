@@ -40,55 +40,106 @@ DIAGNOSTIC_COOLDOWN_DAYS = 30
 MOVE_DAYS = 90
 
 # ---------------------------------------------------------------- intake
-YEARS = ["Student or no experience", "0–2 years", "3–5 years", "6–10 years", "11–15 years", "16+ years"]
-MOVE_TYPES = [
-    "Get my first job",
-    "Switch to a new role",
-    "Switch industry",
-    "Get promoted",
-    "Step into people leadership",
-    "Reach a CXO or board role",
-    "Start up or go freelance",
-]
-
-# kind: text / textarea / select / multi. tiers: only asked for those tiers (None = everyone).
+# One page, sections A-E (resume is uploaded separately). kind: text / textarea / select / multi / number.
+SECTIONS = {
+    "A": "Personal & professional details",
+    "B": "Professional experience",
+    "C": "Career aspirations",
+    "D": "Self-assessment",
+    "E": "Links and documents",
+}
+HOURS = ["2–4", "5–8", "9–15", "15+"]
 QUESTIONS: list[dict] = [
-    {"key": "current_role", "step": 1, "label": "What do you do today?", "kind": "text", "placeholder": "Manual QA engineer at a mid-size IT services firm", "required": True},
-    {"key": "years_exp", "step": 1, "label": "How much work experience do you have?", "kind": "select", "options": YEARS, "required": True},
-    {"key": "move_type", "step": 1, "label": "What kind of move is this?", "kind": "select", "options": MOVE_TYPES, "required": True},
-    {"key": "target_move", "step": 2, "label": "Describe the move you want in the next 6–12 months", "kind": "textarea", "placeholder": "Move from manual testing into a data analyst role at a product company", "required": True},
-    {"key": "why_now", "step": 2, "label": "Why now?", "kind": "textarea", "placeholder": "My current work is being automated and I enjoy working with data"},
-    {"key": "success_90d", "step": 2, "label": "What would make the next 90 days a success?", "kind": "textarea", "placeholder": "Two portfolio projects done and five interviews for analyst roles", "required": True},
-    {"key": "skills", "step": 3, "label": "Your strongest skills (comma separated)", "kind": "text", "placeholder": "SQL, Excel, test automation"},
-    {"key": "obstacles", "step": 3, "label": "What's stopping you today?", "kind": "textarea", "placeholder": "No real projects to show, and I don't know which tools matter"},
-    {"key": "degree", "step": 3, "label": "Your degree and graduation year", "kind": "text", "placeholder": "B.Tech CSE, 2025", "tiers": ["launchpad"]},
-    {"key": "team_size", "step": 3, "label": "How many people do you lead today?", "kind": "select", "options": ["None", "1–5", "6–20", "21–100", "100+"], "tiers": ["lead", "boardroom"]},
-    {"key": "leadership_challenge", "step": 3, "label": "Your biggest leadership challenge right now", "kind": "textarea", "tiers": ["lead", "boardroom"]},
-    {"key": "hours_per_week", "step": 4, "label": "Hours a week you can give this", "kind": "select", "options": ["2–4", "5–8", "9–15", "15+"], "required": True},
-    {"key": "constraints", "step": 4, "label": "Anything we should plan around?", "kind": "multi", "options": ["Can't relocate", "Can't take a pay cut", "Long notice period", "Need remote work", "Family commitments", "None of these"]},
-    {"key": "mentor_wish", "step": 4, "label": "What kind of mentor would help you most?", "kind": "textarea", "placeholder": "Someone who made the same switch in the last few years"},
-    {"key": "language", "step": 4, "label": "Preferred language for sessions", "kind": "select", "options": ["English", "Hindi", "Either"]},
+    # A. Personal & professional details
+    {"key": "resume_headline", "section": "A", "label": "Your resume headline", "kind": "text", "placeholder": "QA Engineer | 4 yrs | SQL, Selenium, JIRA | Moving into Data Analytics", "required": True},
+    {"key": "designation", "section": "A", "label": "Current designation", "kind": "text", "placeholder": "Senior QA Engineer (or 'Student')", "required": True},
+    {"key": "experience_years", "section": "A", "label": "Total experience (years)", "kind": "number", "placeholder": "4.5", "required": True},
+    {"key": "company", "section": "A", "label": "Current company", "kind": "text"},
+    {"key": "industry", "section": "A", "label": "Current industry / domain", "kind": "text", "placeholder": "IT services, BFSI"},
+    {"key": "location", "section": "A", "label": "Current location", "kind": "text", "placeholder": "Pune", "required": True},
+    {"key": "qualification", "section": "A", "label": "Highest qualification (degree, institute, year)", "kind": "text", "placeholder": "B.Tech CSE, AKTU, 2020"},
+    {"key": "current_ctc", "section": "A", "label": "Current CTC (annual, INR; fixed + variable)", "kind": "text", "placeholder": "₹8 LPA fixed + ₹1 LPA variable"},
+    {"key": "expected_ctc", "section": "A", "label": "Expected CTC (annual, INR)", "kind": "text", "placeholder": "₹12 LPA"},
+    {"key": "notice_period", "section": "A", "label": "Notice period", "kind": "select", "options": ["Immediate", "15 days", "30 days", "60 days", "90 days", "Serving notice", "Not applicable (student)"]},
+    {"key": "preferred_locations", "section": "A", "label": "Preferred location(s)", "kind": "text", "placeholder": "Pune, Bengaluru, Remote"},
+    {"key": "relocate", "section": "A", "label": "Willing to relocate?", "kind": "select", "options": ["Yes", "No", "Only to specific cities"]},
+    {"key": "company_type", "section": "A", "label": "Preferred company type", "kind": "multi", "options": ["IT services", "GCC", "Product", "Consulting", "Startup"]},
+    # B. Professional experience
+    {"key": "responsibilities", "section": "B", "label": "Current responsibilities (3–5 key points)", "kind": "textarea"},
+    {"key": "previous_roles", "section": "B", "label": "Previous roles (company, designation, years)", "kind": "textarea"},
+    {"key": "tech_tools", "section": "B", "label": "Technologies, tools and platforms you use hands-on", "kind": "textarea", "placeholder": "SQL, Python, Selenium, JIRA, AWS"},
+    {"key": "domain_expertise", "section": "B", "label": "Industry / domain expertise", "kind": "text", "placeholder": "BFSI, healthcare, retail"},
+    {"key": "projects", "section": "B", "label": "Two or three major projects (scope, your role, scale)", "kind": "textarea"},
+    {"key": "achievements", "section": "B", "label": "Measurable achievements (cost saved, revenue, uptime, delivery time, users)", "kind": "textarea"},
+    {"key": "team_management", "section": "B", "label": "Team management (team size, direct reports, hiring)", "kind": "textarea"},
+    {"key": "stakeholder_management", "section": "B", "label": "Client and stakeholder management (level and geography)", "kind": "textarea"},
+    {"key": "certifications", "section": "B", "label": "Certifications (name and year)", "kind": "textarea"},
+    # C. Career aspirations
+    {"key": "desired_designation", "section": "C", "label": "Desired next designation", "kind": "text", "placeholder": "Data Analyst", "required": True},
+    {"key": "career_goal", "section": "C", "label": "Career goal for the next 1–3 years", "kind": "textarea", "required": True},
+    {"key": "track", "section": "C", "label": "Preference", "kind": "select", "options": ["Technical track", "Management track", "Undecided"]},
+    {"key": "industries_interest", "section": "C", "label": "Industries of interest", "kind": "text"},
+    {"key": "companies_interest", "section": "C", "label": "Companies of interest", "kind": "text"},
+    {"key": "open_to_change", "section": "C", "label": "Open to changing technology or domain?", "kind": "select", "options": ["Yes", "No", "Maybe"]},
+    {"key": "ai_interest", "section": "C", "label": "Interest in AI and emerging technologies", "kind": "select", "options": ["Low", "Medium", "High"]},
+    {"key": "ai_areas", "section": "C", "label": "Which AI or emerging-tech areas?", "kind": "text", "placeholder": "GenAI, data engineering, cloud"},
+    {"key": "hours_per_week", "section": "C", "label": "Hours per week you can commit to learning", "kind": "select", "options": HOURS, "required": True},
+    {"key": "constraints", "section": "C", "label": "Other constraints (family, location, timing, finances, visa)", "kind": "textarea"},
+    # D. Self-assessment
+    {"key": "top_tech_skills", "section": "D", "label": "Your three strongest technical skills", "kind": "text"},
+    {"key": "top_behavioural", "section": "D", "label": "Your three strongest behavioural strengths", "kind": "text"},
+    {"key": "gaps", "section": "D", "label": "Weaknesses or gaps you are aware of", "kind": "textarea"},
+    {"key": "biggest_concern", "section": "D", "label": "Your biggest career concern right now", "kind": "textarea", "required": True},
+    {"key": "session_goal", "section": "D", "label": "What would make mentoring worthwhile for you?", "kind": "textarea"},
+    # E. Links and documents (resume upload sits beside these)
+    {"key": "linkedin", "section": "E", "label": "LinkedIn profile URL", "kind": "text", "placeholder": "https://www.linkedin.com/in/…"},
+    {"key": "certification_links", "section": "E", "label": "Certificate links (optional)", "kind": "textarea", "placeholder": "One link per line (Credly, Coursera, Google Drive…)"},
+    {"key": "appraisal_summary", "section": "E", "label": "Recent appraisal or achievement summary (optional)", "kind": "textarea", "placeholder": "Paste the key points from your last appraisal"},
 ]
 REQUIRED = [q["key"] for q in QUESTIONS if q.get("required")]
+LABELS = {q["key"]: q["label"] for q in QUESTIONS}
+_SENIOR = ("chief", "cxo", "ceo", "cto", "cio", "coo", "cfo", "chro", "vp", "vice president", "director", "board", "head of")
+_MANAGER = ("manager", "lead", "head", "principal", "architect")
+
+
+def years_of(answers: dict) -> float:
+    try:
+        return float(str(answers.get("experience_years", "")).strip() or 0)
+    except ValueError:
+        return 0.0
 
 
 def detect_tier(answers: dict) -> str:
-    move, years = answers.get("move_type", ""), answers.get("years_exp", "")
-    if move == "Reach a CXO or board role" or years == "16+ years":
+    years, want = years_of(answers), str(answers.get("desired_designation", "")).lower()
+    if years >= 16 or (years >= 12 and any(w in want for w in _SENIOR)):
         return "boardroom"
-    if years in ("Student or no experience", "0–2 years") or move == "Get my first job":
-        return "launchpad"
-    if years == "11–15 years" or move == "Step into people leadership":
+    if years >= 11 or (years >= 7 and (any(w in want for w in _MANAGER) or answers.get("track") == "Management track")):
         return "lead"
+    if years < 2:
+        return "launchpad"
     return "accelerate"
 
 
-def questions_for(tier: str) -> list[dict]:
-    return [q for q in QUESTIONS if not q.get("tiers") or tier in q["tiers"]]
+def questions_for(tier: str) -> list[dict]:  # same form for every track; the tier shapes the diagnostic and matching
+    return QUESTIONS
 
 
 def missing_required(answers: dict) -> list[str]:
     return [k for k in REQUIRED if not str(answers.get(k) or "").strip()]
+
+
+def move_title(answers: dict) -> str:
+    """Short name for a move: the desired designation, or older moves' free-text target."""
+    return (answers.get("desired_designation") or answers.get("target_move") or answers.get("career_goal") or "")[:160]
+
+
+def labelled_answers(answers: dict) -> list[dict]:
+    """Answers in form order with section and label, for briefs, admin and exports."""
+    out = [{"section": q["section"], "key": q["key"], "label": q["label"], "value": ", ".join(v) if isinstance((v := answers.get(q["key"])), list) else v}
+           for q in QUESTIONS if answers.get(q["key"])]
+    extra = [{"section": "-", "key": k, "label": k.replace("_", " ").capitalize(), "value": ", ".join(v) if isinstance(v, list) else v}
+             for k, v in answers.items() if k not in LABELS and v]  # answers from the earlier version of the form
+    return out + extra
 
 
 # ---------------------------------------------------------------- defaults (idempotent; never overwrites admin edits)
@@ -250,12 +301,9 @@ Never promise jobs, salaries or outcomes and never state salary figures. Plain E
 
 
 def _profile_text(db: Session, user: User, move: CareerMove) -> str:
-    a = move.answers
     lines = [f"Tier: {TIER_NAMES[move.tier]}"]
-    for q in questions_for(move.tier):
-        v = a.get(q["key"])
-        if v:
-            lines.append(f"{q['label']} {', '.join(v) if isinstance(v, list) else v}")
+    for row in labelled_answers(move.answers):
+        lines.append(f"{row['label']}: {row['value']}")
     if user.skills:
         lines.append("Skills on their CareerOS profile: " + ", ".join(user.skills[:25]))
     resume = db.scalar(select(Resume).where(Resume.user_id == user.id))
@@ -346,8 +394,10 @@ def _open_slots(db: Session, mentor_id: int, days: int = 21) -> list[MentorSlot]
 def compute_matches(db: Session, user: User, move: CareerMove, limit: int = 3) -> list[MoveMatch]:
     a, d = move.answers, move.diagnostic or {}
     path = d.get("paths", [{}])[move.chosen_path or 0] if d.get("paths") else {}
-    target = _words(a.get("target_move", ""), a.get("move_type", ""), path.get("title", ""), a.get("mentor_wish", ""))
-    skills = {s.lower() for s in user.skills} | _words(a.get("skills", ""), " ".join(g.get("title", "") for g in d.get("gaps", [])))
+    target = _words(move_title(a), a.get("career_goal", ""), a.get("industries_interest", ""), a.get("domain_expertise", ""),
+                    path.get("title", ""), a.get("move_type", ""), a.get("mentor_wish", ""))
+    skills = {s.lower() for s in user.skills} | _words(a.get("tech_tools", ""), a.get("top_tech_skills", ""), a.get("skills", ""),
+                                                      " ".join(g.get("title", "") for g in d.get("gaps", [])))
     lang = a.get("language", "Either")
     scored = []
     for m in db.scalars(select(MentorProfile).where(MentorProfile.status == "active", MentorProfile.user_id != user.id)):

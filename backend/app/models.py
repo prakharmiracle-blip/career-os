@@ -356,6 +356,8 @@ class CareerMove(Base):
     chosen_path: Mapped[int | None] = mapped_column(Integer)
     mentor_id: Mapped[int | None] = mapped_column(ForeignKey("mentor_profiles.id", ondelete="SET NULL"))
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # day 1 of the 90-day plan
+    # Section F, mentor's notes: {assessment, concerns, challenges, insights, direction}. Never shown to the mentee.
+    mentor_notes: Mapped[dict | None] = mapped_column(JSONB)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

@@ -220,7 +220,13 @@ def _leads(db: Session, q: str, segment: str, role: str, days: int) -> list[dict
             "headline": u.headline or "", "target_role": u.target_role or "", "location": u.location or "",
             "is_mentor": u.id in mentors,
             "track": ms.TIER_NAMES.get(m.tier, "") if m else "", "stage": STAGE.get(m.status, "") if m else "Not started",
-            "target_move": (m.answers.get("target_move", "") if m else "")[:300],
+            "target_move": ms.move_title(m.answers) if m else "",
+            "designation": (m.answers.get("designation", "") if m else "") or u.headline or "",
+            "experience_years": m.answers.get("experience_years", "") if m else "",
+            "current_ctc": m.answers.get("current_ctc", "") if m else "",
+            "expected_ctc": m.answers.get("expected_ctc", "") if m else "",
+            "notice_period": m.answers.get("notice_period", "") if m else "",
+            "answers": m.answers if m else {}, "mentor_notes": (m.mentor_notes or {}) if m else {},
             "readiness": (m.diagnostic or {}).get("readiness_score") if m else None,
             "request": f"{r.plan.name} ({r.status})" if r else "", "unlocked_plan": e.plan_key if e else "",
         }
@@ -236,7 +242,44 @@ def _leads(db: Session, q: str, segment: str, role: str, days: int) -> list[dict
 @router.get("/leads")
 def leads(q: str = "", segment: str = "all", role: str = "", days: int = 0, db: Session = Depends(get_db), _: User = Depends(admin)):
     rows = _leads(db, q, segment, role, days)
+    for r in rows:  # the list stays light; full answers come from /leads/{id}
+        r.pop("answers")
+        r.pop("mentor_notes")
     return {"total": len(rows), "rows": rows[:500]}
+
+
+@router.get("/leads/{user_id}")
+def lead_detail(user_id: str, db: Session = Depends(get_db), _: User = Depends(admin)):
+    import uuid as _uuid
+
+    from app.models import Resume
+
+    try:
+        uid = _uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(404, "Not found") from None
+    u = db.get(User, uid)
+    if not u:
+        raise HTTPException(404, "Not found")
+    resume = db.scalar(select(Resume).where(Resume.user_id == u.id))
+    moves = db.scalars(select(CareerMove).where(CareerMove.user_id == u.id).order_by(CareerMove.created_at.desc())).all()
+    reqs = db.scalars(select(AccessRequest).where(AccessRequest.user_id == u.id).order_by(AccessRequest.created_at.desc())).all()
+    e = ms.active_entitlement(db, u.id)
+    return {
+        "id": str(u.id), "name": u.name, "email": u.email, "phone": u.phone or "", "contact_ok": u.contact_ok, "role_type": u.role_type.value,
+        "signed_up": u.created_at.isoformat(), "sign_in": "Google" if u.google_sub else "Email", "skills": u.skills,
+        "resume": {"filename": resume.filename, "uploaded_at": resume.uploaded_at.isoformat(), "skills": resume.detected_skills} if resume else None,
+        "access": {"plan_key": e.plan_key, "sessions_left": e.sessions_left, "expires_at": e.expires_at.isoformat()} if e else None,
+        "requests": [{"plan_name": r.plan.name, "status": r.status, "created_at": r.created_at.isoformat(), "phone": r.phone, "note": r.note} for r in reqs],
+        "sections": ms.SECTIONS,
+        "moves": [{
+            "id": str(m.id), "status": m.status, "stage": STAGE.get(m.status, m.status), "track": ms.TIER_NAMES.get(m.tier, m.tier),
+            "title": ms.move_title(m.answers), "created_at": m.created_at.isoformat(), "answers": ms.labelled_answers(m.answers),
+            "diagnostic": {k: (m.diagnostic or {}).get(k) for k in ("readiness_score", "summary", "gaps", "strengths")} | {
+                "paths": [p_.get("title") for p_ in (m.diagnostic or {}).get("paths", [])]} if m.diagnostic else None,
+            "chosen_path": m.chosen_path, "mentor": m.mentor.user.name if m.mentor else None, "mentor_notes": m.mentor_notes or {},
+        } for m in moves],
+    }
 
 
 @router.get("/leads.csv")
@@ -247,13 +290,22 @@ def leads_csv(q: str = "", segment: str = "all", role: str = "", days: int = 0, 
     from fastapi.responses import Response
 
     rows = _leads(db, q, segment, role, days)
-    cols = ["name", "email", "phone", "contact_ok", "role_type", "signed_up", "sign_in", "headline", "target_role", "location",
-            "track", "stage", "target_move", "readiness", "request", "unlocked_plan", "is_mentor"]
+    base = [("name", "Name"), ("email", "Email"), ("phone", "Mobile"), ("contact_ok", "OK to contact"), ("role_type", "Signed up as"),
+            ("signed_up", "Signed up"), ("sign_in", "Sign-in"), ("track", "Track"), ("stage", "Mentoring stage"), ("readiness", "AI readiness"),
+            ("request", "Plan request"), ("unlocked_plan", "Unlocked plan"), ("is_mentor", "Is mentor")]
+    notes = [("assessment", "Mentor: assessment"), ("concerns", "Mentor: main concerns"), ("challenges", "Mentor: major challenges"),
+             ("insights", "Mentor: additional insights"), ("direction", "Mentor: recommended direction")]
+
+    def safe(v, key=""):
+        v = ", ".join(v) if isinstance(v, list) else v
+        # Neutralise spreadsheet formulas in user-entered text (CSV injection); mobiles start with + legitimately.
+        return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") and key != "phone" else v
+
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(cols)
+    w.writerow([h for _, h in base] + [q["label"] for q in ms.QUESTIONS] + [h for _, h in notes])
     for r in rows:
-        # Neutralise spreadsheet formulas in user-entered text (CSV injection).
-        w.writerow([("'" + str(r[c])) if isinstance(r[c], str) and r[c][:1] in ("=", "+", "-", "@") and c != "phone" else r[c] for c in cols])
+        w.writerow([safe(r[k], k) for k, _ in base] + [safe(r["answers"].get(q["key"], "")) for q in ms.QUESTIONS]
+                   + [safe(r["mentor_notes"].get(k, "")) for k, _ in notes])
     name = f"careeros-leads-{ms.now().strftime('%Y%m%d')}.csv"
     return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})

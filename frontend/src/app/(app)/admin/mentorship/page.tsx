@@ -5,6 +5,7 @@ import { Info } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { inr, TIER_NAME, useM, type PlanCard, type Tier } from "@/lib/mentorship";
 import { useMe } from "@/lib/queries";
@@ -330,6 +331,11 @@ interface Lead {
   track: string;
   stage: string;
   target_move: string;
+  designation: string;
+  experience_years: string;
+  current_ctc: string;
+  expected_ctc: string;
+  notice_period: string;
   readiness: number | null;
   request: string;
   unlocked_plan: string;
@@ -345,7 +351,131 @@ const SEGMENTS = [
   ["unlocked", "Unlocked"],
 ] as const;
 
+interface LeadDetail {
+  name: string;
+  email: string;
+  phone: string;
+  contact_ok: boolean;
+  role_type: string;
+  signed_up: string;
+  sign_in: string;
+  skills: string[];
+  resume: { filename: string; uploaded_at: string; skills: string[] } | null;
+  access: { plan_key: string; sessions_left: number; expires_at: string } | null;
+  requests: { plan_name: string; status: string; created_at: string; phone: string; note: string }[];
+  sections: Record<string, string>;
+  moves: {
+    id: string;
+    stage: string;
+    track: string;
+    title: string;
+    created_at: string;
+    answers: { section: string; key: string; label: string; value: string }[];
+    diagnostic: { readiness_score: number; summary: string; gaps: { title: string }[]; strengths: { title: string }[]; paths: string[] } | null;
+    chosen_path: number | null;
+    mentor: string | null;
+    mentor_notes: Record<string, string>;
+  }[];
+}
+const NOTE_LABELS: Record<string, string> = {
+  assessment: "Mentor's assessment",
+  concerns: "Candidate's main concerns",
+  challenges: "Major career challenges",
+  insights: "Additional insights",
+  direction: "Recommended primary direction",
+};
+
+function LeadDialog({ id, onClose }: { id: string; onClose: () => void }) {
+  const q = useQuery({ queryKey: ["admin", "lead", id], queryFn: () => api<LeadDetail>(`/api/admin/mentorship/leads/${id}`) });
+  const d = q.data;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={d?.name ?? "Lead"} description={d ? `${d.email}${d.phone ? ` · ${d.phone}` : ""} · ${d.role_type} · joined ${date(d.signed_up)}` : undefined} className="max-h-[88vh] max-w-3xl overflow-y-auto">
+        {!d ? (
+          <div className="h-40 animate-pulse rounded-xl bg-canvas" />
+        ) : (
+          <div className="space-y-5 text-sm">
+            <div className="flex flex-wrap gap-2">
+              {d.phone && (
+                <a href={`tel:${d.phone}`} className="rounded-full bg-azure px-3 py-1.5 text-xs font-semibold text-white">
+                  Call
+                </a>
+              )}
+              {d.phone && d.contact_ok && (
+                <a href={`https://wa.me/${d.phone.replace("+", "")}`} target="_blank" rel="noreferrer" className="rounded-full bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white">
+                  WhatsApp
+                </a>
+              )}
+              {!d.contact_ok && <span className="rounded-full bg-canvas px-3 py-1.5 text-xs text-ink-soft">No marketing consent: contact about their own sessions only</span>}
+              {d.access && <span className="rounded-full bg-status-green px-3 py-1.5 text-xs font-semibold text-status-greenInk">Unlocked: {d.access.plan_key}</span>}
+            </div>
+            {d.resume && (
+              <p className="text-ink-soft">
+                <span className="font-medium text-ink">Resume:</span> {d.resume.filename} (uploaded {date(d.resume.uploaded_at)}) {d.resume.skills.length > 0 && `· ${d.resume.skills.slice(0, 12).join(", ")}`}
+              </p>
+            )}
+            {d.requests.map((r, i) => (
+              <p key={i} className="text-ink-soft">
+                <span className="font-medium text-ink">Plan request:</span> {r.plan_name} ({r.status}) on {date(r.created_at)}
+                {r.note && ` · “${r.note}”`}
+              </p>
+            ))}
+            {d.moves.length === 0 && <p className="text-ink-soft">Hasn&apos;t started Mentoring yet.</p>}
+            {d.moves.map((m) => (
+              <section key={m.id} className="rounded-xl border border-line p-4">
+                <p className="text-base font-bold text-ink">
+                  {m.title || "Career move"} <span className="text-sm font-normal text-ink-muted">· {m.track} · {m.stage} · {date(m.created_at)}</span>
+                </p>
+                {m.diagnostic && (
+                  <div className="mt-2 rounded-lg bg-canvas p-3">
+                    <p>
+                      <span className="font-semibold text-ink">AI readiness {m.diagnostic.readiness_score}/100.</span> <span className="text-ink-soft">{m.diagnostic.summary}</span>
+                    </p>
+                    <p className="mt-1 text-ink-soft">
+                      <span className="font-medium text-ink">Gaps:</span> {m.diagnostic.gaps.map((g) => g.title).join(", ")}
+                    </p>
+                    <p className="mt-1 text-ink-soft">
+                      <span className="font-medium text-ink">Paths:</span> {m.diagnostic.paths.map((p, i) => (i === m.chosen_path ? `${p} (chosen)` : p)).join(" · ")}
+                    </p>
+                  </div>
+                )}
+                {[...new Set(m.answers.map((a) => a.section))].map((sec) => (
+                  <dl key={sec} className="mt-3 space-y-1">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-violet-ink">{d.sections[sec] ?? "Earlier answers"}</p>
+                    {m.answers
+                      .filter((a) => a.section === sec)
+                      .map((a) => (
+                        <div key={a.key}>
+                          <dt className="inline font-medium text-ink">{a.label}: </dt>
+                          <dd className="inline whitespace-pre-line text-ink-soft">{a.value}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                ))}
+                {Object.values(m.mentor_notes).some(Boolean) && (
+                  <dl className="mt-3 space-y-1 rounded-lg bg-violet-soft/50 p-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-violet-ink">F. Mentor&apos;s notes {m.mentor && `· ${m.mentor}`}</p>
+                    {Object.entries(m.mentor_notes)
+                      .filter(([, v]) => v)
+                      .map(([k, v]) => (
+                        <div key={k}>
+                          <dt className="inline font-medium text-ink">{NOTE_LABELS[k] ?? k}: </dt>
+                          <dd className="inline whitespace-pre-line text-ink-soft">{v}</dd>
+                        </div>
+                      ))}
+                  </dl>
+                )}
+              </section>
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function LeadsTab() {
+  const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [f, setF] = useState({ q: "", segment: "all", role: "", days: "0" });
   const qs = new URLSearchParams(f).toString();
@@ -377,7 +507,7 @@ function LeadsTab() {
           Export CSV
         </Button>
       </div>
-      <p className="mt-1 text-xs text-ink-muted">Only call or WhatsApp people marked “OK to contact”. Others gave their number only so mentors can reach them about their own sessions.</p>
+      <p className="mt-1 text-xs text-ink-muted">Click a name for their full profile, diagnostic and mentor notes. Only call or WhatsApp people marked “OK to contact”. Others gave their number only so mentors can reach them about their own sessions.</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <form
           role="search"
@@ -430,10 +560,18 @@ function LeadsTab() {
               {q.data.rows.map((r) => (
                 <tr key={r.id}>
                   <td className="py-2.5 pr-3">
-                    <p className="font-medium text-ink">
-                      {r.name} {r.is_mentor && <span className="rounded bg-violet-soft px-1.5 text-[10px] font-semibold text-violet-ink">MENTOR</span>}
+                    <button onClick={() => setOpenId(r.id)} className="text-left font-medium text-azure-ink hover:underline">
+                      {r.name}
+                    </button>
+                    {r.is_mentor && <span className="ml-1.5 rounded bg-violet-soft px-1.5 text-[10px] font-semibold text-violet-ink">MENTOR</span>}
+                    <p className="text-xs text-ink-muted">
+                      {[r.designation, r.experience_years && `${r.experience_years} yrs`, r.location, r.notice_period && `notice ${r.notice_period}`].filter(Boolean).join(" · ")}
                     </p>
-                    <p className="text-xs text-ink-muted">{[r.target_role, r.location].filter(Boolean).join(" · ")}</p>
+                    {(r.current_ctc || r.expected_ctc) && (
+                      <p className="text-xs text-ink-muted">
+                        CTC {r.current_ctc || "?"} → expects {r.expected_ctc || "?"}
+                      </p>
+                    )}
                   </td>
                   <td className="py-2.5 pr-3">
                     <p className="text-ink">{r.email}</p>
@@ -470,6 +608,7 @@ function LeadsTab() {
               ))}
             </tbody>
           </table>
+          {openId && <LeadDialog id={openId} onClose={() => setOpenId(null)} />}
           {q.data.total > q.data.rows.length && <p className="mt-2 text-xs text-ink-muted">Showing the newest {q.data.rows.length}. Export CSV for all {q.data.total}.</p>}
         </div>
       )}

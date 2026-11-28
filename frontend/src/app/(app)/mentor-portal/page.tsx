@@ -32,7 +32,10 @@ interface Brief {
   tier: Tier;
   status: string;
   day: number | null;
-  answers: Record<string, string | string[]>;
+  title: string;
+  answers: { section: string; key: string; label: string; value: string }[];
+  sections: Record<string, string>;
+  mentor_notes: Partial<Record<NoteKey, string>>;
   readiness_score: number | null;
   summary: string | null;
   gaps: Diagnostic["gaps"];
@@ -42,10 +45,43 @@ interface Brief {
 type PSession = SessionT & { brief: Brief };
 type Mentee = Brief & { week: number | null; plan: PlanT | null; has_completed_session: boolean; checkins: CheckInT[] };
 
-const LABELS: Record<string, string> = {
-  current_role: "Today", years_exp: "Experience", move_type: "Move", target_move: "Target", why_now: "Why now", success_90d: "Success in 90 days",
-  obstacles: "Obstacles", hours_per_week: "Hours a week", constraints: "Constraints", mentor_wish: "Wants from a mentor", language: "Language",
-};
+type NoteKey = "assessment" | "concerns" | "challenges" | "insights" | "direction";
+const NOTE_FIELDS: [NoteKey, string][] = [
+  ["assessment", "Mentor's assessment"],
+  ["concerns", "Candidate's main concerns"],
+  ["challenges", "Major career challenges"],
+  ["insights", "Additional insights from the discussion"],
+  ["direction", "Recommended primary direction (initial view)"],
+];
+
+function MentorNotes({ b }: { b: Brief }) {
+  const [f, setF] = useState<Partial<Record<NoteKey, string>>>(b.mentor_notes ?? {});
+  const save = useM<Partial<Record<NoteKey, string>>>("PUT", `/api/mentor-portal/moves/${b.move_id}/notes`);
+  return (
+    <details className="mt-3 rounded-lg border border-line p-3" open={!!Object.values(b.mentor_notes ?? {}).some(Boolean)}>
+      <summary className="cursor-pointer text-sm font-semibold text-ink">
+        F. Mentor&apos;s notes <span className="font-normal text-ink-muted">· only you and the CareerOS team see these</span>
+      </summary>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {NOTE_FIELDS.map(([k, label]) => (
+          <div key={k} className={k === "direction" ? "sm:col-span-2" : ""}>
+            <label htmlFor={`mn-${b.move_id}-${k}`} className="mb-1 block text-xs font-medium text-ink-soft">
+              {label}
+            </label>
+            <textarea id={`mn-${b.move_id}-${k}`} rows={2} maxLength={3000} value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} className="input h-auto py-2 text-sm" />
+          </div>
+        ))}
+      </div>
+      {err(save.error)}
+      <div className="mt-2 flex items-center gap-2">
+        <Button size="sm" variant="outline" loading={save.isPending} onClick={() => save.mutate(f)}>
+          Save notes
+        </Button>
+        {save.isSuccess && <span className="text-xs text-emerald-700">Saved</span>}
+      </div>
+    </details>
+  );
+}
 const err = (e: Error | null) =>
   e && (
     <p className="mt-2 rounded-lg bg-status-red px-3 py-2 text-sm text-status-redInk" role="alert">
@@ -132,14 +168,21 @@ function ProfileForm({ initial, mode }: { initial?: Profile; mode: "apply" | "ed
 function BriefView({ b, goals }: { b: Brief; goals?: string }) {
   return (
     <div className="mt-3 grid gap-3 rounded-lg bg-canvas p-3 text-sm md:grid-cols-2">
-      <dl className="space-y-1">
-        {Object.entries(b.answers).map(([k, v]) => (
-          <div key={k}>
-            <dt className="inline font-medium text-ink">{LABELS[k] ?? k}: </dt>
-            <dd className="inline text-ink-soft">{Array.isArray(v) ? v.join(", ") : v}</dd>
-          </div>
+      <div className="space-y-3">
+        {[...new Set(b.answers.map((a) => a.section))].map((sec) => (
+          <dl key={sec} className="space-y-1">
+            <p className="text-xs font-semibold uppercase tracking-wide text-violet-ink">{b.sections[sec] ?? "Earlier answers"}</p>
+            {b.answers
+              .filter((a) => a.section === sec)
+              .map((a) => (
+                <div key={a.key}>
+                  <dt className="inline font-medium text-ink">{a.label}: </dt>
+                  <dd className="inline whitespace-pre-line text-ink-soft">{a.value}</dd>
+                </div>
+              ))}
+          </dl>
         ))}
-      </dl>
+      </div>
       <div className="space-y-2">
         {b.readiness_score != null && (
           <p>
@@ -233,7 +276,12 @@ function SessionsTab() {
                         </button>
                       </div>
                     </div>
-                    {open === s.id && <BriefView b={s.brief} goals={s.goals} />}
+                    {open === s.id && (
+                      <>
+                        <BriefView b={s.brief} goals={s.goals} />
+                        <MentorNotes b={s.brief} />
+                      </>
+                    )}
                     {s.notes && (
                       <p className="mt-2 text-sm text-ink-soft">
                         <span className="font-medium text-ink">Decisions:</span> {s.notes.decisions} <span className="font-medium text-ink">Next:</span> {s.notes.next_steps}
@@ -361,7 +409,12 @@ function MenteesTab({ aiEnabled }: { aiEnabled: boolean }) {
             </h2>
             <span className="text-xs text-ink-muted">{m.status === "active" ? `Week ${m.week} · day ${Math.min(90, m.day ?? 1)}` : m.status}</span>
           </div>
-          <p className="text-sm text-ink-soft">{String(m.answers.target_move ?? "")}</p>
+          <p className="text-sm text-ink-soft">{m.title}</p>
+          <details className="mt-2">
+            <summary className="cursor-pointer text-sm text-azure-ink">Full profile and diagnostic</summary>
+            <BriefView b={m} />
+          </details>
+          <MentorNotes b={m} />
           <PlanEditor m={m} aiEnabled={aiEnabled} />
           {m.checkins.length > 0 && (
             <div className="mt-3 border-t border-line pt-3 text-sm">

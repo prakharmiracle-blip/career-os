@@ -9,9 +9,9 @@ export type MoveStatus = "draft" | "diagnosed" | "matched" | "active" | "complet
 
 export interface Question {
   key: string;
-  step: number;
+  section: string;
   label: string;
-  kind: "text" | "textarea" | "select" | "multi";
+  kind: "text" | "textarea" | "select" | "multi" | "number";
   options?: string[];
   placeholder?: string;
   required?: boolean;
@@ -166,7 +166,11 @@ export function useMOverview() {
   return useQuery({ queryKey: K.overview, queryFn: () => api<MOverview>("/api/mentorship/overview") });
 }
 export function useQuestions(tier: Tier) {
-  return useQuery({ queryKey: ["mentorship", "questions", tier], queryFn: () => api<{ questions: Question[] }>(`/api/mentorship/questions?tier=${tier}`), staleTime: Infinity });
+  return useQuery({
+    queryKey: ["mentorship", "questions", tier],
+    queryFn: () => api<{ questions: Question[]; sections: Record<string, string> }>(`/api/mentorship/questions?tier=${tier}`),
+    staleTime: Infinity,
+  });
 }
 export function useMove(id: string) {
   return useQuery({ queryKey: K.move(id), queryFn: () => api<Move>(`/api/mentorship/moves/${id}`) });

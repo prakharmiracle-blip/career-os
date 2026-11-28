@@ -26,9 +26,11 @@ PLAN = {"milestones": [
     {"bucket": 90, "title": "Apply to 15 analyst roles", "deliverable": "Tracker", "due_day": 85},
 ]}
 ANSWERS = {
-    "current_role": "Manual QA engineer", "years_exp": "3–5 years", "move_type": "Switch to a new role",
-    "target_move": "Move into a data analyst role at a product company", "success_90d": "Two projects and five interviews",
-    "hours_per_week": "5–8", "skills": "SQL, Excel, Python", "language": "Either", "constraints": ["Can't relocate"],
+    "resume_headline": "QA Engineer | 4 yrs | SQL, Selenium | moving to Data Analytics", "designation": "Senior QA Engineer",
+    "experience_years": "4.5", "location": "Pune", "company": "Acme IT", "current_ctc": "8 LPA", "notice_period": "60 days",
+    "company_type": ["Product", "GCC"], "tech_tools": "SQL, Excel, Python, Selenium", "desired_designation": "Data Analyst",
+    "career_goal": "Move into a data analyst role at a product company and grow into analytics lead",
+    "hours_per_week": "5–8", "biggest_concern": "No analytics portfolio to show", "track": "Technical track",
 }
 
 
@@ -55,12 +57,16 @@ def _diagnosed_move(client, fake_ai):  # noqa: F811
 
 
 def test_tier_detection_and_questions():
-    assert ms.detect_tier({"years_exp": "0–2 years"}) == "launchpad"
-    assert ms.detect_tier({"years_exp": "6–10 years"}) == "accelerate"
-    assert ms.detect_tier({"years_exp": "6–10 years", "move_type": "Step into people leadership"}) == "lead"
-    assert ms.detect_tier({"years_exp": "3–5 years", "move_type": "Reach a CXO or board role"}) == "boardroom"
-    keys = lambda t: {q["key"] for q in ms.questions_for(t)}  # noqa: E731
-    assert "degree" in keys("launchpad") and "degree" not in keys("lead") and "team_size" in keys("boardroom")
+    assert ms.detect_tier({"experience_years": "0"}) == "launchpad"
+    assert ms.detect_tier({"experience_years": "4.5"}) == "accelerate"
+    assert ms.detect_tier({"experience_years": "8", "desired_designation": "Engineering Manager"}) == "lead"
+    assert ms.detect_tier({"experience_years": "13"}) == "lead"
+    assert ms.detect_tier({"experience_years": "14", "desired_designation": "VP Engineering"}) == "boardroom"
+    assert ms.detect_tier({"experience_years": "18"}) == "boardroom"
+    assert ms.REQUIRED == ["resume_headline", "designation", "experience_years", "location", "desired_designation", "career_goal", "hours_per_week", "biggest_concern"]
+    assert {q["section"] for q in ms.QUESTIONS} == set("ABCDE")
+    rows = ms.labelled_answers({**ANSWERS, "target_move": "old form answer"})
+    assert rows[0]["label"] == "Your resume headline" and rows[-1]["label"] == "Target move"
 
 
 def test_intake_validation_and_one_open_move(client):
@@ -68,10 +74,13 @@ def test_intake_validation_and_one_open_move(client):
     mid = client.post("/api/mentorship/moves").json()["id"]
     assert client.post("/api/mentorship/moves").status_code == 409
     assert client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": {"nope": "x"}}).status_code == 422
-    assert client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": {"years_exp": "100 years"}}).status_code == 422
-    assert client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": {"constraints": ["Fly to Mars"]}}).status_code == 422
-    r = client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": {"current_role": "QA"}})
-    assert "target_move" in r.json()["missing"]
+    assert client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": {"experience_years": "four"}}).status_code == 422
+    assert client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": {"experience_years": "99"}}).status_code == 422
+    assert client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": {"company_type": ["Fly to Mars"]}}).status_code == 422
+    assert client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": {"linkedin": "linkedin.com/in/x"}}).status_code == 422
+    r = client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": {"designation": "QA", "experience_years": "4.50"}})
+    assert "career_goal" in r.json()["missing"] and "designation" not in r.json()["missing"]
+    assert client.get(f"/api/mentorship/moves/{mid}").json()["answers"]["experience_years"] == "4.5"
     assert client.post(f"/api/mentorship/moves/{mid}/diagnostic").status_code == 422  # required answers missing
     client.cookies.clear()
     _signup(client)
@@ -153,7 +162,9 @@ def test_full_journey_session_plan_followup(client, fake_ai):  # noqa: F811
     mentor_email = f"mentor{_mentor_index(mentor['name'])}@careeros.app"
     _login(client, mentor_email, "Demo@1234")
     brief = next(s for s in client.get("/api/mentor-portal/sessions").json() if s["id"] == sid)["brief"]
-    assert brief["answers"]["target_move"] and brief["chosen_path"] is None and brief["gaps"]
+    assert brief["title"] == "Data Analyst" and brief["answers"][0]["label"] == "Your resume headline" and brief["chosen_path"] is None and brief["gaps"]
+    r = client.put(f"/api/mentor-portal/moves/{mid}/notes", json={"assessment": "Strong SQL", "direction": "Internal analytics move first"})
+    assert r.json()["direction"] == "Internal analytics move first"
     assert client.post(f"/api/mentor-portal/sessions/{sid}/complete", json={"outcome": "completed", "decisions": "x", "next_steps": "y"}).status_code == 409  # not started
     with SessionLocal() as db:
         db.execute(update(MentorSession).where(MentorSession.id == sid).values(starts_at=datetime.now(timezone.utc) - timedelta(hours=1)))
@@ -177,6 +188,7 @@ def test_full_journey_session_plan_followup(client, fake_ai):  # noqa: F811
     m = client.get(f"/api/mentorship/moves/{mid}").json()
     assert m["plan"] == {"status": "draft"} and m["sessions"][0]["notes"]["decisions"] == "Go internal first"
     assert "private_note" not in m["sessions"][0]["notes"]
+    assert "mentor_notes" not in m and "Strong SQL" not in str(m)  # section F never reaches the mentee
     assert client.post(f"/api/mentorship/moves/{mid}/checkins", json={"mood": 4, "progress": "All good"}).status_code == 409
     assert client.post(f"/api/mentorship/sessions/{sid}/review", json={"rating": 5, "review": "Clear advice"}).status_code == 200
 
@@ -285,9 +297,15 @@ def test_signup_phone_profile_and_admin_leads(client, fake_ai):  # noqa: F811
     row = body["rows"][0]
     assert body["total"] == 1 and row["phone"] == "+919123456789" and row["stage"] == "Diagnostic done" and row["readiness"] == 100
     assert row["request"] == "Single session (pending)" and row["track"] == "Accelerate" and row["sign_in"] == "Email"
+    assert row["designation"] == "Senior QA Engineer" and row["notice_period"] == "60 days" and "answers" not in row
     assert client.get("/api/admin/mentorship/leads", params={"q": email, "segment": "unlocked"}).json()["total"] == 0
     assert client.get("/api/admin/mentorship/leads", params={"q": email, "segment": "contact_ok", "role": "student", "days": 7}).json()["total"] == 1
     assert client.get("/api/admin/mentorship/leads", params={"segment": "nope"}).status_code == 422
     csv = client.get("/api/admin/mentorship/leads.csv", params={"q": email})
     assert csv.headers["content-type"].startswith("text/csv") and "attachment" in csv.headers["content-disposition"]
     assert "'=Lead Student" in csv.text and "+919123456789" in csv.text  # formula neutralised; phone kept as-is
+    assert "Your resume headline" in csv.text.splitlines()[0] and "Senior QA Engineer" in csv.text and "Mentor: recommended direction" in csv.text
+    d = client.get(f"/api/admin/mentorship/leads/{row['id']}").json()
+    assert d["phone"] == "+919123456789" and d["moves"][0]["title"] == "Data Analyst" and d["moves"][0]["diagnostic"]["readiness_score"] == 100
+    assert any(a["label"] == "Current CTC (annual, INR; fixed + variable)" and a["value"] == "8 LPA" for a in d["moves"][0]["answers"])
+    assert client.get("/api/admin/mentorship/leads/not-a-uuid").status_code == 404

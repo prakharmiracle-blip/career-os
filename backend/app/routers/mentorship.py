@@ -88,7 +88,7 @@ def checkin_out(c: CheckIn) -> dict:
 
 def move_summary(m: CareerMove) -> dict:
     return {
-        "id": str(m.id), "tier": m.tier, "status": m.status, "target_move": m.answers.get("target_move", ""),
+        "id": str(m.id), "tier": m.tier, "status": m.status, "target_move": ms.move_title(m.answers),
         "readiness_score": (m.diagnostic or {}).get("readiness_score"), "mentor_name": m.mentor.user.name if m.mentor else None,
         "day": ms.move_day(m), "created_at": m.created_at.isoformat(),
     }
@@ -134,7 +134,7 @@ def _next_free_diagnostic(db: Session, user: User) -> datetime | None:
 def questions(tier: str = "accelerate", user: User = Depends(get_current_user)):
     if tier not in ms.TIERS:
         raise HTTPException(422, "Unknown tier")
-    return {"questions": ms.questions_for(tier), "tiers": [{"key": t, "name": ms.TIER_NAMES[t]} for t in ms.TIERS]}
+    return {"questions": ms.questions_for(tier), "sections": ms.SECTIONS, "tiers": [{"key": t, "name": ms.TIER_NAMES[t]} for t in ms.TIERS]}
 
 
 @router.get("/overview")
@@ -201,9 +201,10 @@ def create_move(db: Session = Depends(get_db), user: User = Depends(get_current_
     open_move = db.scalar(select(CareerMove).where(CareerMove.user_id == user.id, CareerMove.status.in_(OPEN_STATUSES)))
     if open_move:
         raise HTTPException(409, "Finish or close your current career move first.")
-    answers = {"skills": ", ".join(user.skills[:12])} if user.skills else {}
-    if user.headline:
-        answers["current_role"] = user.headline
+    answers = {k: v for k, v in {
+        "resume_headline": user.headline or "", "location": user.location or "", "desired_designation": user.target_role or "",
+        "tech_tools": ", ".join(user.skills[:15]),
+    }.items() if v}
     m = CareerMove(user_id=user.id, answers=answers, tier=ms.detect_tier(answers))
     db.add(m)
     db.commit()
@@ -256,9 +257,19 @@ def save_answers(move_id: uuid.UUID, body: AnswersIn, db: Session = Depends(get_
                 raise HTTPException(422, f"Invalid answer for {k}")
             merged[k] = v[:10]
         else:
-            v = v.strip()[:1500]
+            v = v.strip()[:2000]
             if q["kind"] == "select" and v and v not in q["options"]:
                 raise HTTPException(422, f"Invalid answer for {k}")
+            if q["kind"] == "number" and v:
+                try:
+                    n = float(v)
+                except ValueError:
+                    raise HTTPException(422, f"{q['label']}: enter a number") from None
+                if not 0 <= n <= 60:
+                    raise HTTPException(422, f"{q['label']}: enter a number between 0 and 60")
+                v = f"{n:g}"
+            if k == "linkedin" and v and not v.startswith("https://"):
+                raise HTTPException(422, "LinkedIn URL must start with https://")
             merged[k] = v
     m.answers = merged
     m.tier = body.tier or ms.detect_tier(merged)
