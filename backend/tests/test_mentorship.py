@@ -309,3 +309,46 @@ def test_signup_phone_profile_and_admin_leads(client, fake_ai):  # noqa: F811
     assert d["phone"] == "+919123456789" and d["moves"][0]["title"] == "Data Analyst" and d["moves"][0]["diagnostic"]["readiness_score"] == 100
     assert any(a["label"] == "Current CTC (annual, INR; fixed + variable)" and a["value"] == "8 LPA" for a in d["moves"][0]["answers"])
     assert client.get("/api/admin/mentorship/leads/not-a-uuid").status_code == 404
+
+
+class _Flaky:
+    """First reply is prose (or a cut-off tool call); the retry records the diagnostic."""
+
+    def __init__(self, first: str):
+        self.first, self.calls = first, []
+
+    def create(self, **kw):
+        from types import SimpleNamespace as NS
+
+        self.calls.append(kw)
+        usage = NS(input_tokens=5, output_tokens=5)
+        tool = NS(type="tool_use", name=kw["tools"][0]["name"], input=DIAG, id="t")
+        if len(self.calls) == 1 and self.first == "prose":
+            return NS(content=[NS(type="text", text="Could you share more about your experience?")], usage=usage, stop_reason="end_turn")
+        if len(self.calls) == 1 and self.first == "cutoff":
+            return NS(content=[tool], usage=usage, stop_reason="max_tokens")
+        return NS(content=[tool], usage=usage, stop_reason="tool_use")
+
+
+def test_diagnostic_with_only_required_answers_survives_prose_or_cutoff(client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.config import get_settings
+    from app.services import llm
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "sk-test")
+    minimal = {k: ANSWERS[k] for k in ms.REQUIRED}
+    for first in ("prose", "cutoff"):
+        fake = _Flaky(first)
+        monkeypatch.setattr(llm, "client_factory", lambda f=fake: SimpleNamespace(messages=f))
+        _signup(client)
+        mid = client.post("/api/mentorship/moves").json()["id"]
+        assert client.patch(f"/api/mentorship/moves/{mid}/answers", json={"answers": minimal}).json()["missing"] == []
+        r = client.post(f"/api/mentorship/moves/{mid}/diagnostic")
+        assert r.status_code == 200, r.text
+        assert len(fake.calls) == 2 and "Never refuse or ask questions" in fake.calls[0]["system"]
+        if first == "prose":  # the retry carries the model's question and asks it to record its best answer
+            assert fake.calls[1]["messages"][1]["role"] == "assistant" and "call the `record_diagnostic` tool now" in fake.calls[1]["messages"][2]["content"]
+        else:  # cut off: same prompt, twice the room
+            assert fake.calls[1]["max_tokens"] == 2 * fake.calls[0]["max_tokens"]
+        client.cookies.clear()

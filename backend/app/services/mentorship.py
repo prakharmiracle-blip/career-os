@@ -297,7 +297,11 @@ DIAG_SCHEMA = {
 DIAG_SYSTEM = """You are a careful career diagnostician for professionals in India, from freshers to CXOs.
 Assess readiness for the specific move the person describes, using only what they wrote and their resume.
 Be honest and specific. Tie every strength to evidence they gave. Respect their constraints and available hours.
-Never promise jobs, salaries or outcomes and never state salary figures. Plain English, short sentences."""
+Never promise jobs, salaries or outcomes and never state salary figures. Plain English, short sentences.
+Many people fill in only part of the form. Always give a readiness score, 2-5 strengths, 2-5 gaps and exactly 3 paths,
+even from a short profile: base them on what is known (designation, experience, desired role, goal), keep the score
+conservative when evidence is thin, and use confidence_note to name the 2-3 missing details that would most improve it.
+If a strength has no direct evidence, use their current role or experience as the evidence. Never refuse or ask questions."""
 
 
 def _profile_text(db: Session, user: User, move: CareerMove) -> str:
@@ -319,7 +323,7 @@ def run_diagnostic(db: Session, user: User, move: CareerMove) -> Diagnostic:
         schema=DIAG_SCHEMA, model_cls=Diagnostic, max_tokens=2500,
     ).trimmed()
     if not out.paths:
-        raise llm.AIError("The AI didn't suggest any paths. Try again.")
+        raise llm.AIError("The AI couldn't suggest paths from these answers. Add a little more detail to your career goal and try again.")
     return out
 
 

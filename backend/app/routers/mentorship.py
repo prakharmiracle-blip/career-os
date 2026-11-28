@@ -285,7 +285,7 @@ def diagnostic(request: Request, move_id: uuid.UUID, db: Session = Depends(get_d
     if m.status not in ("draft", "diagnosed"):
         raise HTTPException(409, "This move already has a mentor.")
     if missing := ms.missing_required(m.answers):
-        raise HTTPException(422, "Answer the required questions first: " + ", ".join(missing))
+        raise HTTPException(422, "Please answer these first: " + " · ".join(ms.LABELS.get(k, k) for k in missing))
     nxt = _next_free_diagnostic(db, user)
     if nxt:
         raise HTTPException(429, f"Your free diagnostic is used for this month. The next one is available on {nxt.strftime('%d %b %Y')}.")

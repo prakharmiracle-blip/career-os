@@ -115,22 +115,41 @@ def structured(
         raise AIUnavailable("AI isn't switched on yet.")
     usage_row = _check_quota(db, user_id)
     s = get_settings()
-    msg = _call(
-        model=s.anthropic_model_fast,
-        max_tokens=max_tokens,
-        system=system + f"\n\nAlways answer by calling the `{tool_name}` tool exactly once.",
-        tools=[{"name": tool_name, "description": tool_description, "input_schema": schema, "strict": True}],
-        messages=[{"role": "user", "content": content}],
-    )
+    sys_prompt = system + f"\n\nAlways answer by calling the `{tool_name}` tool exactly once, even when information is missing: make reasonable assumptions and say so in the fields."
+    tools = [{"name": tool_name, "description": tool_description, "input_schema": schema, "strict": True}]
+    messages: list[dict] = [{"role": "user", "content": content}]
+    msg = _call(model=s.anthropic_model_fast, max_tokens=max_tokens, system=sys_prompt, tools=tools, messages=messages)
     _record(db, usage_row, msg.usage)
-    block = next((b for b in msg.content if getattr(b, "type", "") == "tool_use" and b.name == tool_name), None)
+    block = _tool_block(msg, tool_name)
     if block is None:
-        raise AIError("The AI didn't return a result. Try again.")
+        # One retry: the model may have replied in prose (e.g. asking for more details on a thin profile)
+        # or run out of room. Ask it to record its best answer now, with more room if it was cut off.
+        log.info("no %s call (stop_reason=%s); retrying once", tool_name, msg.stop_reason)
+        prose = "".join(getattr(b, "text", "") for b in msg.content if getattr(b, "type", "") == "text").strip()
+        cut_off = msg.stop_reason == "max_tokens"
+        retry = messages
+        if prose and not cut_off:
+            retry = messages + [
+                {"role": "assistant", "content": prose},
+                {"role": "user", "content": f"Please call the `{tool_name}` tool now with your best answer from the information given. Don't ask for more details."},
+            ]
+        msg = _call(model=s.anthropic_model_fast, max_tokens=max_tokens * 2 if cut_off else max_tokens,
+                    system=sys_prompt, tools=tools, messages=retry)
+        _record(db, usage_row, msg.usage)
+        block = _tool_block(msg, tool_name)
+    if block is None:
+        raise AIError("The AI couldn't produce a result just now. Please try again in a minute.")
     try:
         return model_cls.model_validate(block.input)
     except ValidationError as e:
         log.warning("claude output failed validation: %s", e)
         raise AIError("The AI returned an unexpected result. Try again.") from e
+
+
+def _tool_block(msg, tool_name: str):
+    block = next((b for b in msg.content if getattr(b, "type", "") == "tool_use" and b.name == tool_name), None)
+    # A tool call cut off by max_tokens has incomplete input; treat it as missing so we retry with more room.
+    return None if block is None or msg.stop_reason == "max_tokens" else block
 
 
 def chat(db: Session, user_id: uuid.UUID, *, system: str, messages: list[dict], max_tokens: int = 900) -> str:
