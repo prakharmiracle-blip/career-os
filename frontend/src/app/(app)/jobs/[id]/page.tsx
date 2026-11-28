@@ -49,7 +49,7 @@ export default function JobDetailPage() {
           <header className="flex gap-4">
             <CompanyLogo company={job.company} size="lg" />
             <div className="min-w-0">
-              <p className="text-[15px] font-semibold text-ink">{job.company.name}</p>
+              <Link href={`/companies/${job.company.id}`} className="text-[15px] font-semibold text-ink hover:text-violet hover:underline">{job.company.name}</Link>
               <h1 className="mt-0.5 text-xl font-bold leading-snug text-ink sm:text-2xl">{job.title}</h1>
               <p className="mt-1 text-sm text-ink-soft">
                 {placeLine(job.location, job.work_mode)} <span aria-hidden>•</span> Posted {timeAgo(job.posted_at)}

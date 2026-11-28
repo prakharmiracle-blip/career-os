@@ -55,6 +55,11 @@ class Settings(BaseSettings):
     job_refresh_enabled: bool = True
 
     # AI (Phase 2+)
+    # Comma-separated emails that can open the admin console (mentorship approvals, prices, mentors).
+    admin_emails: str = ""
+    # Daily mentorship nudges (milestones due, missed check-ins). Tests turn it off.
+    nudges_enabled: bool = True
+
     anthropic_api_key: str = ""
     # Fast, cheap model for extraction (resume analysis); stronger model for the coach chat.
     anthropic_model_fast: str = "claude-haiku-5-5"
@@ -66,3 +71,8 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def is_admin_email(email: str) -> bool:
+    admins = {e.strip().lower() for e in get_settings().admin_emails.split(",") if e.strip()}
+    return email.lower() in admins

@@ -2,7 +2,7 @@
 
 import * as Dd from "@radix-ui/react-dropdown-menu";
 import * as D from "@radix-ui/react-dialog";
-import { Bell, ChevronDown, LogOut, Menu, Search, Settings, UserRound } from "lucide-react";
+import { Bell, Briefcase, ChevronDown, LogOut, Menu, Search, Settings, ShieldCheck, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -12,6 +12,7 @@ import { api, type User } from "@/lib/api";
 import { initials } from "@/lib/utils";
 
 import { SidebarContent } from "./sidebar";
+import { useM, useNotifications } from "@/lib/mentorship";
 
 function SearchBox() {
   const router = useRouter();
@@ -45,21 +46,34 @@ function SearchBox() {
 }
 
 function Notifications() {
+  const list = useNotifications();
+  const read = useM("POST", "/api/mentorship/notifications/read");
+  const items = list.data ?? [];
+  const unread = items.filter((n) => !n.read).length;
   return (
-    <Dd.Root>
-      <Dd.Trigger className="relative rounded-full p-2.5 text-ink-soft hover:bg-white" aria-label="Notifications (1 new)">
+    <Dd.Root onOpenChange={(o) => !o && unread > 0 && read.mutate(undefined)}>
+      <Dd.Trigger className="relative rounded-full p-2.5 text-ink-soft hover:bg-white" aria-label={unread ? `Notifications (${unread} new)` : "Notifications"}>
         <Bell className="h-5 w-5" strokeWidth={1.8} />
-        <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-canvas" aria-hidden />
+        {unread > 0 && <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-canvas" aria-hidden />}
       </Dd.Trigger>
       <Dd.Portal>
-        <Dd.Content align="end" sideOffset={8} className="z-50 w-80 rounded-2xl border border-line bg-white p-2 shadow-xl">
+        <Dd.Content align="end" sideOffset={8} className="z-50 max-h-[70vh] w-80 overflow-y-auto rounded-2xl border border-line bg-white p-2 shadow-xl">
           <p className="px-3 py-2 text-sm font-semibold text-ink">Notifications</p>
-          <Dd.Item asChild>
-            <Link href="/applications" className="block rounded-xl px-3 py-2.5 text-sm text-ink-soft outline-none hover:bg-canvas focus:bg-canvas">
-              <span className="font-medium text-ink">Welcome to CareerOS.</span> Track every application from the Applications page.
-            </Link>
-          </Dd.Item>
-          <p className="px-3 pb-2 pt-1 text-xs text-ink-muted">Live notifications arrive in a later release.</p>
+          {items.length === 0 && <p className="px-3 pb-3 text-sm text-ink-muted">Nothing yet. Reminders about your mentorship show up here.</p>}
+          {items.map((n) => (
+            <Dd.Item asChild key={n.id}>
+              <Link href={n.link || "/mentoring"} className="block rounded-xl px-3 py-2.5 text-sm outline-none hover:bg-canvas focus:bg-canvas">
+                <span className="flex items-start gap-2">
+                  {!n.read && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-violet" aria-label="New" />}
+                  <span>
+                    <span className="block font-medium text-ink">{n.title}</span>
+                    {n.body && <span className="block text-ink-soft">{n.body}</span>}
+                    <span className="mt-0.5 block text-xs text-ink-muted">{new Date(n.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>
+                  </span>
+                </span>
+              </Link>
+            </Dd.Item>
+          ))}
         </Dd.Content>
       </Dd.Portal>
     </Dd.Root>
@@ -93,6 +107,18 @@ function UserMenu({ user }: { user: User }) {
               <Settings className="h-4 w-4" /> Settings
             </Link>
           </Dd.Item>
+          <Dd.Item asChild>
+            <Link href="/mentor-portal" className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-ink outline-none hover:bg-canvas focus:bg-canvas">
+              <Briefcase className="h-4 w-4" /> Mentor portal
+            </Link>
+          </Dd.Item>
+          {user.is_admin && (
+            <Dd.Item asChild>
+              <Link href="/admin/mentorship" className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-ink outline-none hover:bg-canvas focus:bg-canvas">
+                <ShieldCheck className="h-4 w-4" /> Admin: Mentorship
+              </Link>
+            </Dd.Item>
+          )}
           <Dd.Separator className="my-1 h-px bg-line" />
           <Dd.Item
             onSelect={async () => {

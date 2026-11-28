@@ -187,6 +187,12 @@ def seed(db: Session, reset: bool = False, demo: bool = True) -> None:
         db.execute(delete(Company))
         db.commit()
 
+    from app.services.mentorship import ensure_defaults
+
+    ensure_defaults(db)  # mentorship prices and free/paid steps; never overwrites admin edits
+    if demo:
+        seed_demo_mentors(db)
+
     if db.scalar(select(func.count(Job.id))):
         print("Jobs already seeded; use --reset to re-create.")
         return
@@ -252,6 +258,55 @@ def _seed_demo_user(db: Session, jobs: list[Job]) -> None:
         Activity(user_id=user.id, kind="practice", title="Aptitude Practice",
                  subtitle="30 min session", starts_at=interview_at + timedelta(days=5)),
     ])
+
+
+DEMO_MENTORS = [
+    ("Ritu Sharma", "Data Science Manager who moved from QA into analytics", "Data Science Manager", "Fintech", 11,
+     ["Data Analytics", "Data Science"], ["SQL", "Python", "Power BI", "Statistics", "Excel"], ["QA Engineer → Data Analyst", "Data Analyst → Data Science Manager"], ["accelerate", "launchpad"], ["English", "Hindi"]),
+    ("Arjun Mehta", "Engineering Director, ex-startup CTO", "Director of Engineering", "SaaS", 17,
+     ["Software Engineering", "Leadership"], ["System Design", "Java", "AWS", "Hiring"], ["Senior Engineer → Engineering Manager", "Engineering Manager → CTO"], ["lead", "boardroom", "accelerate"], ["English", "Hindi"]),
+    ("Neha Kapoor", "Product lead who switched from consulting into product", "Senior Product Manager", "E-commerce", 9,
+     ["Product Management"], ["Roadmapping", "User Research", "SQL", "Stakeholder Management"], ["Consultant → Product Manager"], ["accelerate"], ["English"]),
+    ("Vikram Rao", "Campus-to-career coach and hiring manager for freshers", "Engineering Manager", "IT Services", 8,
+     ["Software Engineering", "Campus Hiring"], ["Java", "Python", "DSA", "Git", "React"], ["Fresher → Software Engineer"], ["launchpad"], ["English", "Hindi"]),
+    ("Kavita Iyer", "CHRO and board advisor on leadership moves", "Chief People Officer", "Manufacturing", 22,
+     ["Leadership", "HR"], ["Executive Presence", "Board Readiness", "Org Design"], ["HR Director → CHRO", "CHRO → Independent Director"], ["boardroom", "lead"], ["English"]),
+    ("Sameer Khan", "Cloud architect who moved from support to cloud engineering", "Principal Cloud Architect", "Cloud", 12,
+     ["Cloud", "DevOps"], ["AWS", "Docker", "Kubernetes", "Terraform", "Linux"], ["Support Engineer → Cloud Engineer", "Cloud Engineer → Architect"], ["accelerate", "lead"], ["English", "Hindi"]),
+]
+
+
+def seed_demo_mentors(db: Session) -> None:
+    """Development only: six active demo mentors with open slots over the next two weeks."""
+    from datetime import timedelta, timezone as tz
+
+    from app.models import MentorProfile, MentorSlot
+
+    ist = tz(timedelta(hours=5, minutes=30))
+    today = datetime.now(ist).replace(hour=0, minute=0, second=0, microsecond=0)
+    for i, (name, headline, role, industry, years, domains, skills, transitions, tiers, langs) in enumerate(DEMO_MENTORS, 1):
+        email = f"mentor{i}@careeros.app"
+        u = db.scalar(select(User).where(User.email == email))
+        if not u:
+            u = User(name=name, email=email, password_hash=hash_password(DEMO_PASSWORD), role_type=RoleType.experienced, onboarded=True, skills=skills)
+            db.add(u)
+            db.flush()
+        p = db.scalar(select(MentorProfile).where(MentorProfile.user_id == u.id))
+        if not p:
+            p = MentorProfile(user_id=u.id, headline=headline, current_role=role, company=f"{industry} company", years_exp=years, domains=domains,
+                              skills=skills, transitions=transitions, tiers=tiers, languages=langs, status="active",
+                              bio=f"{name.split()[0]} has {years} years in {industry.lower()} and has mentored people making the same moves.")
+            db.add(p)
+            db.flush()
+        for d in range(1, 15):
+            day = today + timedelta(days=d)
+            if day.weekday() >= 5:
+                continue
+            for hour in (10 + i % 3, 18):
+                st = day.replace(hour=hour)
+                if not db.scalar(select(MentorSlot.id).where(MentorSlot.mentor_id == p.id, MentorSlot.starts_at == st)):
+                    db.add(MentorSlot(mentor_id=p.id, starts_at=st, duration_min=45))
+    db.commit()
 
 
 if __name__ == "__main__":

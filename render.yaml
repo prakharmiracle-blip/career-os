@@ -34,6 +34,8 @@ services:
       - key: ADZUNA_APP_KEY
         sync: false
       # AI resume review + Career Coach (console.anthropic.com). Empty = AI off.
+      - key: ADMIN_EMAILS
+        sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: AI_DAILY_LIMIT

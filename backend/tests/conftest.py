@@ -6,6 +6,8 @@ os.environ.setdefault(
 )
 os.environ["AUTH_RATE_LIMIT"] = "1000/minute"
 os.environ["JOB_REFRESH_ENABLED"] = "false"
+os.environ["NUDGES_ENABLED"] = "false"
+os.environ["ADMIN_EMAILS"] = "boss@example.com"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

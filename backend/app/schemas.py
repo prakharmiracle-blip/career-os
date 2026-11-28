@@ -70,6 +70,7 @@ class UserOut(BaseModel):
     location: str | None
     skills: list[str]
     onboarded: bool
+    is_admin: bool = False
 
 
 class ProfileUpdate(BaseModel):

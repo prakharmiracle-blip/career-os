@@ -8,7 +8,7 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.db import engine
 from app.ratelimit import from_trusted_proxy, limiter
-from app.routers import applications, auth, coach, jobs, me, resumes, waitlist
+from app.routers import applications, auth, coach, companies, jobs, me, mentor_portal, mentorship, mentorship_admin, resumes, waitlist
 
 settings = get_settings()
 
@@ -47,7 +47,8 @@ async def require_proxy(request: Request, call_next):
     return await call_next(request)
 
 
-for r in (auth.router, jobs.router, applications.router, me.router, waitlist.router, coach.router, resumes.router):
+for r in (auth.router, jobs.router, applications.router, me.router, waitlist.router, coach.router, resumes.router, companies.router,
+          mentorship.router, mentor_portal.router, mentorship_admin.router):
     app.include_router(r)
 
 
@@ -57,6 +58,10 @@ def start_job_refresh():
         from app.services.ingest import start_scheduler
 
         start_scheduler()
+    if settings.nudges_enabled:
+        from app.services.mentorship import start_nudge_scheduler
+
+        start_nudge_scheduler()
 
 
 @app.get("/api/health", tags=["meta"])

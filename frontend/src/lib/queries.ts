@@ -220,3 +220,107 @@ export function useDeleteConversation() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["coach", "list"] }),
   });
 }
+
+// ---------- Company Insights ----------
+export interface CompanyCard {
+  id: number;
+  name: string;
+  industry: string;
+  brand_color: string;
+  open_jobs: number;
+  experiences: number;
+  avg_difficulty: number | null;
+}
+
+export type Outcome = "offer" | "rejected" | "pending" | "withdrew";
+
+export interface CompanyDetail {
+  company: { id: number; name: string; industry: string; brand_color: string; about: string };
+  open_jobs: number;
+  sample_data: boolean;
+  work_modes: Record<string, number>;
+  top_skills: string[];
+  salaries: { role: string; listings: number; min_lpa: number; max_lpa: number; median_mid_lpa: number }[];
+  hiring_by_week: { week_start: string; postings: number }[];
+  experience_summary: { count: number; avg_difficulty: number | null; avg_rating: number | null; outcomes: Record<Outcome, number> };
+  ai_enabled: boolean;
+}
+
+export interface Experience {
+  id: number;
+  role: string;
+  interviewed_on: string;
+  rounds: string[];
+  questions: string[];
+  difficulty: number;
+  rating: number;
+  outcome: Outcome;
+  tips: string;
+  created_at: string;
+  mine: boolean;
+}
+
+export interface CompanyOverview {
+  known: boolean;
+  summary: string;
+  known_for: string[];
+  common_roles: string[];
+  interview_tips: string[];
+}
+
+export function useCompanies(params: { q: string; industry: string; sort: string }) {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  return useQuery({ queryKey: ["companies", params], queryFn: () => api<CompanyCard[]>(`/api/companies?${qs}`), placeholderData: (p) => p });
+}
+
+export function useIndustries() {
+  return useQuery({ queryKey: ["companies", "industries"], queryFn: () => api<string[]>("/api/companies/industries"), staleTime: 10 * 60_000 });
+}
+
+export function useCompany(id: number) {
+  return useQuery({ queryKey: ["company", id], queryFn: () => api<CompanyDetail>(`/api/companies/${id}`) });
+}
+
+export function useCompanyJobs(id: number) {
+  return useQuery({ queryKey: ["jobs", "company", id], queryFn: () => api<Job[]>(`/api/companies/${id}/jobs`) });
+}
+
+export function useCompanyOverview(id: number) {
+  return useQuery({
+    queryKey: ["company", id, "overview"],
+    queryFn: () => api<{ overview: CompanyOverview | null; generated_at: string | null; ai_enabled: boolean }>(`/api/companies/${id}/overview`),
+    staleTime: 60 * 60_000,
+    retry: false,
+  });
+}
+
+export function useExperiences(id: number, role: string) {
+  return useQuery({
+    queryKey: ["company", id, "experiences", role],
+    queryFn: () => api<Experience[]>(`/api/companies/${id}/experiences${role ? `?role=${encodeURIComponent(role)}` : ""}`),
+    placeholderData: (p) => p,
+  });
+}
+
+export function useShareExperience(id: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Omit<Experience, "id" | "created_at" | "mine">) =>
+      api<Experience>(`/api/companies/${id}/experiences`, { method: "POST", json: body }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["company", id] });
+      qc.invalidateQueries({ queryKey: ["companies"] });
+    },
+  });
+}
+
+export function useDeleteExperience(id: number) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (eid: number) => api<void>(`/api/companies/${id}/experiences/${eid}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["company", id] });
+      qc.invalidateQueries({ queryKey: ["companies"] });
+    },
+  });
+}

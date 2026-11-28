@@ -63,6 +63,12 @@ class User(Base):
     onboarded: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
+    @property
+    def is_admin(self) -> bool:
+        from app.config import is_admin_email
+
+        return is_admin_email(self.email)
+
 
 class RefreshToken(Base):
     __tablename__ = "refresh_tokens"
@@ -83,6 +89,9 @@ class Company(Base):
     industry: Mapped[str] = mapped_column(String(80))
     brand_color: Mapped[str] = mapped_column(String(9))  # hex, used for the monogram logo
     about: Mapped[str] = mapped_column(Text, default="")
+    # AI-written overview of public facts (CompanyOverview as JSON), refreshed every 30 days.
+    ai_overview: Mapped[dict | None] = mapped_column(JSONB)
+    ai_overview_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Job(Base):
@@ -260,3 +269,248 @@ class ResumeDoc(Base):
     data: Mapped[dict] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class InterviewOutcome(str, enum.Enum):
+    offer = "offer"
+    rejected = "rejected"
+    pending = "pending"
+    withdrew = "withdrew"
+
+
+class InterviewExperience(Base):
+    """An interview experience shared by a user. Shown without the author's name."""
+
+    __tablename__ = "interview_experiences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    company_id: Mapped[int] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(120))
+    interviewed_on: Mapped[str] = mapped_column(String(7))  # "YYYY-MM"
+    rounds: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    questions: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    difficulty: Mapped[int] = mapped_column(Integer)  # 1 easy .. 5 very hard
+    rating: Mapped[int] = mapped_column(Integer)  # 1..5: how the candidate felt treated
+    outcome: Mapped[InterviewOutcome] = mapped_column(Enum(InterviewOutcome, name="interview_outcome"))
+    tips: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+# ---------------------------------------------------------------- Mentorship
+# Flow: intake → AI diagnostic (free) → unlock (plan granted by admin; no payments in-app)
+# → mentor match → live session → mentor-approved 90-day plan → follow-up (nudges + proof).
+# Statuses are short strings (validated in the API) so new states don't need enum migrations.
+
+
+class MentorProfile(Base):
+    __tablename__ = "mentor_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
+    headline: Mapped[str] = mapped_column(String(160))
+    bio: Mapped[str] = mapped_column(Text, default="")
+    current_role: Mapped[str] = mapped_column(String(120), default="")
+    company: Mapped[str] = mapped_column(String(120), default="")
+    years_exp: Mapped[int] = mapped_column(Integer, default=0)
+    domains: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    skills: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    transitions: Mapped[list[str]] = mapped_column(JSONB, default=list)  # e.g. "Analyst → Data Scientist"
+    tiers: Mapped[list[str]] = mapped_column(JSONB, default=list)  # launchpad / accelerate / lead / boardroom
+    languages: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    linkedin: Mapped[str] = mapped_column(String(255), default="")
+    meeting_url: Mapped[str] = mapped_column(String(255), default="")  # own Meet/Zoom link; else a Jitsi room
+    status: Mapped[str] = mapped_column(String(16), default="applied", index=True)  # applied/active/paused/rejected
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship()
+
+
+class MentorSlot(Base):
+    __tablename__ = "mentor_slots"
+    __table_args__ = (UniqueConstraint("mentor_id", "starts_at", name="uq_mentor_slot"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mentor_id: Mapped[int] = mapped_column(ForeignKey("mentor_profiles.id", ondelete="CASCADE"), index=True)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    duration_min: Mapped[int] = mapped_column(Integer, default=45)
+    booked: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class CareerMove(Base):
+    """One career move a mentee works on for ~90 days. After it ends, the next move starts from intake."""
+
+    __tablename__ = "career_moves"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    tier: Mapped[str] = mapped_column(String(16), default="accelerate")
+    # draft → diagnosed → matched → active → completed (or abandoned)
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    answers: Mapped[dict] = mapped_column(JSONB, default=dict)
+    diagnostic: Mapped[dict | None] = mapped_column(JSONB)
+    diagnosed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    chosen_path: Mapped[int | None] = mapped_column(Integer)
+    mentor_id: Mapped[int | None] = mapped_column(ForeignKey("mentor_profiles.id", ondelete="SET NULL"))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # day 1 of the 90-day plan
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    mentor: Mapped[MentorProfile | None] = relationship()
+
+
+class MoveMatch(Base):
+    __tablename__ = "move_matches"
+    __table_args__ = (UniqueConstraint("move_id", "mentor_id", name="uq_move_match"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    move_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("career_moves.id", ondelete="CASCADE"), index=True)
+    mentor_id: Mapped[int] = mapped_column(ForeignKey("mentor_profiles.id", ondelete="CASCADE"))
+    score: Mapped[int] = mapped_column(Integer)
+    reasons: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    rank: Mapped[int] = mapped_column(Integer)
+
+    mentor: Mapped[MentorProfile] = relationship()
+
+
+class MentorshipPlan(Base):
+    """Admin-editable price list. Prices are shown to users; payment is arranged outside the app."""
+
+    __tablename__ = "mentorship_plans"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(Text, default="")
+    price_inr: Mapped[int] = mapped_column(Integer, default=0)
+    duration_days: Mapped[int] = mapped_column(Integer, default=90)
+    session_credits: Mapped[int] = mapped_column(Integer, default=1)
+    includes: Mapped[list[str]] = mapped_column(JSONB, default=list)  # bullet points for the plan card
+    badge: Mapped[str] = mapped_column(String(40), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class MentorshipFeature(Base):
+    """Which steps are free or paid; admin can flip them without a code change."""
+
+    __tablename__ = "mentorship_features"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(80))
+    paid: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class MentorshipEntitlement(Base):
+    __tablename__ = "mentorship_entitlements"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    plan_key: Mapped[str] = mapped_column(String(40))
+    sessions_left: Mapped[int] = mapped_column(Integer, default=0)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    granted_by: Mapped[str] = mapped_column(String(255), default="")
+    note: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AccessRequest(Base):
+    """'Unlock' in the beta: the user picks a plan, the team confirms payment offline and approves."""
+
+    __tablename__ = "mentorship_access_requests"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    plan_key: Mapped[str] = mapped_column(ForeignKey("mentorship_plans.key"))
+    move_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("career_moves.id", ondelete="SET NULL"))
+    phone: Mapped[str] = mapped_column(String(20), default="")
+    note: Mapped[str] = mapped_column(String(500), default="")
+    status: Mapped[str] = mapped_column(String(12), default="pending", index=True)  # pending/approved/declined
+    decided_by: Mapped[str] = mapped_column(String(255), default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship()
+    plan: Mapped[MentorshipPlan] = relationship()
+
+
+class MentorSession(Base):
+    __tablename__ = "mentor_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    move_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("career_moves.id", ondelete="CASCADE"), index=True)
+    mentor_id: Mapped[int] = mapped_column(ForeignKey("mentor_profiles.id", ondelete="CASCADE"), index=True)
+    slot_id: Mapped[int | None] = mapped_column(ForeignKey("mentor_slots.id", ondelete="SET NULL"))
+    entitlement_id: Mapped[int | None] = mapped_column(ForeignKey("mentorship_entitlements.id", ondelete="SET NULL"))
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    duration_min: Mapped[int] = mapped_column(Integer, default=45)
+    meeting_url: Mapped[str] = mapped_column(String(255))
+    goals: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(12), default="booked")  # booked/completed/cancelled/no_show
+    notes: Mapped[dict | None] = mapped_column(JSONB)  # {decisions, next_steps, private_note}
+    rating: Mapped[int | None] = mapped_column(Integer)
+    review: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    move: Mapped[CareerMove] = relationship()
+    mentor: Mapped[MentorProfile] = relationship()
+
+
+class ActionPlan(Base):
+    __tablename__ = "action_plans"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    move_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("career_moves.id", ondelete="CASCADE"), unique=True)
+    status: Mapped[str] = mapped_column(String(12), default="draft")  # draft/approved
+    ai_drafted: Mapped[bool] = mapped_column(Boolean, default=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    milestones: Mapped[list["Milestone"]] = relationship(order_by="Milestone.sort", cascade="all, delete-orphan")
+
+
+class Milestone(Base):
+    __tablename__ = "milestones"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("action_plans.id", ondelete="CASCADE"), index=True)
+    bucket: Mapped[int] = mapped_column(Integer)  # 30 / 60 / 90
+    title: Mapped[str] = mapped_column(String(160))
+    deliverable: Mapped[str] = mapped_column(String(300), default="")
+    due_day: Mapped[int] = mapped_column(Integer)  # day number within the 90 days
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+    done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    proof_url: Mapped[str] = mapped_column(String(500), default="")
+    proof_note: Mapped[str] = mapped_column(String(1000), default="")
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class CheckIn(Base):
+    __tablename__ = "checkins"
+    __table_args__ = (UniqueConstraint("move_id", "week", name="uq_checkin_week"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    move_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("career_moves.id", ondelete="CASCADE"), index=True)
+    week: Mapped[int] = mapped_column(Integer)  # 1..13
+    mood: Mapped[int] = mapped_column(Integer)  # 1-5
+    progress: Mapped[str] = mapped_column(Text)
+    blockers: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Notification(Base):
+    """In-app nudges (also emailed when email is on). dedupe_key makes the nudge job idempotent."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (UniqueConstraint("user_id", "dedupe_key", name="uq_notification_dedupe"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    title: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(String(500), default="")
+    link: Mapped[str] = mapped_column(String(255), default="")
+    dedupe_key: Mapped[str] = mapped_column(String(120))
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

@@ -68,6 +68,7 @@ export interface User {
   location: string | null;
   skills: string[];
   onboarded: boolean;
+  is_admin?: boolean;
 }
 
 export interface Company {
